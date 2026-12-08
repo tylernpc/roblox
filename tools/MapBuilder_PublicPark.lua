@@ -207,17 +207,38 @@ title.TextColor3 = Color3.fromRGB(255, 196, 0)
 title.Parent = surface
 
 ---------------------------------------------------------------------
--- Move the existing Bench onto BenchSpot1 (it stays directly in Workspace
--- because BenchServer looks for workspace.Bench)
+-- Benches: one tagged copy of ServerStorage.BenchTemplate on each BenchSpot.
+-- First run moves the original workspace.Bench into ServerStorage as the template.
 ---------------------------------------------------------------------
-local bench = workspace:FindFirstChild("Bench")
-if bench and bench:IsA("Model") then
-	local spot = BenchSpots.BenchSpot1
-	local boxCFrame, boxSize = bench:GetBoundingBox()
-	local pivot = bench:GetPivot()
+local CollectionService = game:GetService("CollectionService")
+local ServerStorage = game:GetService("ServerStorage")
+
+local template = ServerStorage:FindFirstChild("BenchTemplate")
+local original = workspace:FindFirstChild("Bench")
+if not template and original and original:IsA("Model") then
+	original.Name = "BenchTemplate"
+	original.Parent = ServerStorage
+	template = original
+elseif original then
+	original:Destroy() -- template already exists; drop the stray copy
+end
+
+local Benches = folder("Benches")
+if template then
+	local boxCFrame, boxSize = template:GetBoundingBox()
+	local pivot = template:GetPivot()
 	local pivotOffset = pivot.Position - boxCFrame.Position
-	local target = Vector3.new(spot.Position.X, GROUND_TOP + 0.3 + boxSize.Y / 2, spot.Position.Z) + pivotOffset
-	bench:PivotTo(CFrame.new(target) * pivot.Rotation)
+	for i = 1, #benchZ do
+		local spot = BenchSpots["BenchSpot" .. i]
+		local bench = template:Clone()
+		bench.Name = "Bench" .. i
+		local target = Vector3.new(spot.Position.X, GROUND_TOP + 0.3 + boxSize.Y / 2, spot.Position.Z) + pivotOffset
+		bench:PivotTo(CFrame.new(target) * pivot.Rotation)
+		CollectionService:AddTag(bench, "Bench")
+		bench.Parent = Benches
+	end
+else
+	warn("No workspace.Bench or ServerStorage.BenchTemplate found; benches not placed")
 end
 
 if recording then
