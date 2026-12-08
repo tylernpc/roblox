@@ -51,7 +51,7 @@ end
 
 local panel = Instance.new("Frame")
 panel.AnchorPoint = Vector2.new(0.5, 0)
-panel.Position = UDim2.new(0.5, 0, 0, 72)
+panel.Position = UDim2.new(0.5, 0, 0, 108) -- below the HUD row and rival meter
 panel.Size = UDim2.fromOffset(460, 150)
 panel.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
 panel.BackgroundTransparency = 0.2
