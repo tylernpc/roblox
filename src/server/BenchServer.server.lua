@@ -12,21 +12,10 @@ local PlayerData = require(ServerScriptService:WaitForChild("PlayerData"))
 
 local BENCH_TAG = "Bench"
 
----------------------------------------------------------------------
--- Remotes (client -> server requests)
----------------------------------------------------------------------
-local remotes = Instance.new("Folder")
-remotes.Name = "Remotes"
-
-local liftEvent = Instance.new("RemoteEvent")
-liftEvent.Name = "Lift"
-liftEvent.Parent = remotes
-
-local stopEvent = Instance.new("RemoteEvent")
-stopEvent.Name = "StopBench"
-stopEvent.Parent = remotes
-
-remotes.Parent = ReplicatedStorage
+-- Remotes are declared in default.project.json
+local remotes = ReplicatedStorage:WaitForChild("Remotes")
+local liftEvent = remotes:WaitForChild("Lift")
+local stopEvent = remotes:WaitForChild("StopBench")
 
 ---------------------------------------------------------------------
 -- State (stats/saving live in PlayerData)
@@ -61,7 +50,7 @@ local function stopBenching(player)
 end
 
 local function startBenching(player, bench)
-	if benchOf[player] or bench:GetAttribute("Occupant") then
+	if benchOf[player] or bench:GetAttribute("Occupant") or player:GetAttribute("InLiftOff") then
 		return
 	end
 	local info = benches[bench]
