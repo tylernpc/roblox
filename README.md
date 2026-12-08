@@ -10,7 +10,7 @@ Roblox lifting simulator. Code is synced into Studio with [Rojo](https://rojo.sp
 | `src/server` | ServerScriptService |
 | `src/client` | StarterPlayer.StarterPlayerScripts |
 | `src/vendor/ProfileStore.luau` | ServerScriptService.ProfileStore |
-| `tools/` | Not synced; Command Bar scripts |
+| `tools/` | ServerStorage.Tools (Studio-only scripts, run from the Command Bar with `require(game.ServerStorage.Tools.<Name>:Clone())`) |
 
 File suffix sets the script type: `.server.lua` = Script, `.client.lua` = LocalScript, plain `.lua`/`.luau` = ModuleScript.
 

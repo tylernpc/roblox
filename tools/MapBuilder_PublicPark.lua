@@ -1,13 +1,20 @@
 -- MapBuilder: Public Park (greybox / blockout)
--- HOW TO RUN: In Studio (NOT while playtesting), open View → Command Bar,
--- paste this whole file into the Command Bar at the bottom, press Enter.
+-- HOW TO RUN: In Studio (NOT while playtesting), paste this line into the Command Bar:
+--   require(game.ServerStorage.Tools.MapBuilder_PublicPark:Clone())
+-- (Rojo syncs tools/ into ServerStorage.Tools; :Clone() skips the require cache so it re-runs.)
 -- Safe to re-run: it deletes and rebuilds Workspace.PublicPark. Ctrl+Z undoes it.
 --
 -- This lays out WHERE things go with simple blocks. Swap the placeholders
 -- for Creator Store / AI-generated models later.
 
 local CHS = game:GetService("ChangeHistoryService")
+local CollectionService = game:GetService("CollectionService")
+local ServerStorage = game:GetService("ServerStorage")
 local recording = CHS:TryBeginRecording("Build Public Park")
+
+-- Rivals and equipment come from Config (synced by Rojo). Requiring a clone skips the
+-- Command Bar's module cache, so edits to Config show up on the next run.
+local Config = require(game:GetService("ReplicatedStorage").Config:Clone())
 
 local GROUND_TOP = 1 -- studs; top of the park's grass
 
@@ -30,7 +37,7 @@ end
 local Ground = folder("Ground")
 local Paths = folder("Paths")
 local Fence = folder("Fence")
-local BenchSpots = folder("BenchSpots")
+local LiftStations = folder("LiftStations")
 local RivalSpots = folder("RivalSpots")
 local Gate = folder("Gate")
 local Decor = folder("Decor")
@@ -112,42 +119,136 @@ spawn.CFrame = CFrame.new(0, GROUND_TOP + 0.5, 100)
 spawn.Parent = workspace
 
 ---------------------------------------------------------------------
--- Lifting area (west): rubber floor + 4 bench spots
+-- Lifting area (west): one column per equipment tier (Config.EQUIPMENT_ORDER), weakest
+-- nearest the edge, 4 stations each. Each station is a Model tagged "Lift" with an
+-- Equipment attribute; LiftServer does the rest.
 ---------------------------------------------------------------------
-local liftFloor = part("LiftingFloor", Ground, Vector3.new(40, 0.3, 56),
-	CFrame.new(-80, GROUND_TOP + 0.15, 0), RUBBER, Enum.Material.Rubber)
-sign(liftFloor, "🏋️ Lifting Area", Color3.fromRGB(255, 196, 0), 12, 24, 200)
+local liftFloor = part("LiftingFloor", Ground, Vector3.new(50, 0.3, 56),
+	CFrame.new(-85, GROUND_TOP + 0.15, 0), RUBBER, Enum.Material.Rubber)
+sign(liftFloor, "🏋️ Lifting Area", Color3.fromRGB(255, 196, 0), 16, 20, 200)
 
-local benchZ = { -18, -6, 6, 18 }
-for i, z in benchZ do
-	local spot = part("BenchSpot" .. i, BenchSpots, Vector3.new(6, 0.2, 8),
-		CFrame.new(-80, GROUND_TOP + 0.4, z), Color3.fromRGB(255, 196, 0), Enum.Material.Neon)
-	spot.Transparency = 0.6
-	spot.CanCollide = false
+local STATION_Z = { -18, -6, 6, 18 }
+local COLUMN_X = { Dumbbells = -102, Bench = -85, TireFlip = -68 }
+local TIER_COLOR = {
+	Dumbbells = Color3.fromRGB(200, 200, 205),
+	Bench = Color3.fromRGB(255, 196, 0),
+	TireFlip = Color3.fromRGB(255, 130, 40),
+}
+local METAL = Color3.fromRGB(90, 90, 95)
+local BLACK = Color3.fromRGB(30, 30, 32)
+
+local function newStation(kind, i)
+	local model = Instance.new("Model")
+	model.Name = kind .. i
+	model:SetAttribute("Equipment", kind)
+	CollectionService:AddTag(model, "Lift")
+	return model
+end
+
+-- Invisible spot the player is locked to while lifting
+local function stand(model, pos)
+	local p = part("Stand", model, Vector3.new(2, 0.2, 2), CFrame.new(pos), BLACK)
+	p.Transparency = 1
+	p.CanCollide = false
+	p.CanQuery = false
+	return p
+end
+
+local builders = {}
+
+function builders.Dumbbells(model, x, z)
+	local mat = part("Mat", model, Vector3.new(5, 0.2, 5), CFrame.new(x, GROUND_TOP + 0.4, z), RUBBER, Enum.Material.Rubber)
+	model.PrimaryPart = mat
+	part("Rack", model, Vector3.new(1, 2, 3), CFrame.new(x - 2, GROUND_TOP + 1.4, z), METAL, Enum.Material.Metal)
+	for _, dz in { -0.8, 0.8 } do
+		local y = GROUND_TOP + 2.8
+		part("Handle", model, Vector3.new(2, 0.3, 0.3), CFrame.new(x - 2, y, z + dz), METAL, Enum.Material.Metal, Enum.PartType.Cylinder)
+		for _, dx in { -0.9, 0.9 } do
+			part("Weight", model, Vector3.new(0.5, 1, 1), CFrame.new(x - 2 + dx, y, z + dz), BLACK, nil, Enum.PartType.Cylinder)
+		end
+	end
+	stand(model, Vector3.new(x + 0.5, GROUND_TOP + 0.5, z))
+end
+
+function builders.TireFlip(model, x, z)
+	local tire = disc("Tire", model, 7, 1.6, Vector3.new(x + 1, GROUND_TOP + 1.1, z), BLACK, Enum.Material.Rubber)
+	model.PrimaryPart = tire
+	disc("TireHole", model, 3.5, 1.7, Vector3.new(x + 1, GROUND_TOP + 1.1, z), Color3.fromRGB(55, 55, 58), Enum.Material.Rubber)
+	stand(model, Vector3.new(x - 4, GROUND_TOP + 0.5, z))
+end
+
+-- Benches are clones of ServerStorage.BenchTemplate (the original bench model; the first
+-- run moves workspace.Bench there). Turned 90° so the barbell (a scaled mesh, longer than
+-- the model's bounds) runs east-west and doesn't overlap the next bench.
+local benchTemplate = ServerStorage:FindFirstChild("BenchTemplate")
+local original = workspace:FindFirstChild("Bench")
+if not benchTemplate and original and original:IsA("Model") then
+	original.Name = "BenchTemplate"
+	original.Parent = ServerStorage
+	benchTemplate = original
+elseif original then
+	original:Destroy() -- template already exists; drop the stray copy
+end
+
+function builders.Bench(model, x, z)
+	if not benchTemplate then
+		warn("No ServerStorage.BenchTemplate; bench station left empty")
+		return
+	end
+	local boxCFrame, boxSize = benchTemplate:GetBoundingBox()
+	local pivot = benchTemplate:GetPivot()
+	local turn = CFrame.Angles(0, math.rad(90), 0)
+	local pivotOffset = turn:VectorToWorldSpace(pivot.Position - boxCFrame.Position)
+	local bench = benchTemplate:Clone()
+	bench.Name = "BenchModel"
+	local target = Vector3.new(x, GROUND_TOP + 0.3 + boxSize.Y / 2, z) + pivotOffset
+	bench:PivotTo(CFrame.new(target) * turn * pivot.Rotation)
+	bench.Parent = model
+	model.PrimaryPart = bench.PrimaryPart -- the seat; the player sits on top of it
+end
+
+for _, kind in Config.EQUIPMENT_ORDER do
+	local equipment = Config.EQUIPMENT[kind]
+	local x = COLUMN_X[kind]
+	for i, z in STATION_Z do
+		local model = newStation(kind, i)
+		builders[kind](model, x, z)
+		model.Parent = LiftStations
+	end
+
+	-- Sign post at the north end of the column
+	local post = part(kind .. "Sign", LiftStations, Vector3.new(0.6, 7, 0.6),
+		CFrame.new(x, GROUND_TOP + 3.5, -26), METAL, Enum.Material.Metal)
+	local label = equipment.name .. "\n+" .. equipment.strengthPerRep .. " 💪 per rep"
+	if equipment.requires > 0 then
+		label ..= " · needs " .. equipment.requires
+	end
+	sign(post, label, TIER_COLOR[kind], 6, 11, 90)
 end
 
 ---------------------------------------------------------------------
--- Lift-off area (east): 3 rival pads
+-- Lift-off area (east): one pad per rival in Config.RIVALS, 3x3 grid. Easiest row is
+-- south (nearest spawn), hardest north toward the gate. Players stand 7 studs west of a
+-- pad facing east, so columns are 16 apart to leave room.
 ---------------------------------------------------------------------
-local rivalFloor = part("LiftOffFloor", Ground, Vector3.new(40, 0.3, 64),
-	CFrame.new(92, GROUND_TOP + 0.15, 0), CONCRETE, Enum.Material.Concrete)
-sign(rivalFloor, "🥊 Lift-Offs", Color3.fromRGB(255, 90, 90), 14, 24, 200)
+local rivalFloor = part("LiftOffFloor", Ground, Vector3.new(52, 0.3, 80),
+	CFrame.new(90, GROUND_TOP + 0.15, 0), CONCRETE, Enum.Material.Concrete)
+sign(rivalFloor, "🥊 Lift-Offs", Color3.fromRGB(255, 90, 90), 18, 20, 200)
 
-local rivals = {
-	-- Targets/rewards live in Config.RIVALS; the labels here are just signs
-	{ name = "Big Rick", label = "Easy · $150", z = 20, color = Color3.fromRGB(80, 200, 90) },
-	{ name = "Mountain Mike", label = "Medium · $400", z = 0, color = Color3.fromRGB(255, 160, 40) },
-	{ name = "The Forklift", label = "Hard · $900", z = -20, color = Color3.fromRGB(230, 60, 60) },
-}
-for i, rival in rivals do
-	local pad = disc("RivalSpot" .. i, RivalSpots, 10, 0.4,
-		Vector3.new(92, GROUND_TOP + 0.5, rival.z), rival.color, Enum.Material.Neon)
+local GRID_X = { 74, 90, 106 }
+local GRID_Z = { 24, 0, -24 }
+local EASY, HARD = Color3.fromRGB(80, 200, 90), Color3.fromRGB(230, 50, 50)
+for i, rival in Config.RIVALS do
+	local col, row = (i - 1) % 3 + 1, math.ceil(i / 3)
+	local color = EASY:Lerp(HARD, (i - 1) / math.max(1, #Config.RIVALS - 1))
+	local pad = disc("RivalSpot" .. i, RivalSpots, 8, 0.4,
+		Vector3.new(GRID_X[col], GROUND_TOP + 0.5, GRID_Z[row]), color, Enum.Material.Neon)
 	pad:SetAttribute("RivalName", rival.name)
-	game:GetService("CollectionService"):AddTag(pad, "Rival")
-	sign(pad, rival.name .. "\n" .. rival.label, rival.color, 6, 10, 50) -- only readable up close
+	CollectionService:AddTag(pad, "Rival")
+	sign(pad, `{rival.name}\n#{i} · ${rival.reward}`, color, 6, 9, 40) -- only readable up close
 
 	-- The pad is where the rival stands; an invisible wall keeps players off it
-	local blocker = disc("Blocker", pad, 10, 20, pad.Position + Vector3.new(0, 10, 0), rival.color) -- too tall to jump onto
+	local blocker = disc("Blocker", pad, 8, 20, pad.Position + Vector3.new(0, 10, 0), color) -- too tall to jump onto
 	blocker.Transparency = 1
 	blocker.CanQuery = false
 	blocker.CanTouch = false
@@ -226,46 +327,9 @@ title.TextScaled = true
 title.TextColor3 = Color3.fromRGB(255, 196, 0)
 title.Parent = surface
 
----------------------------------------------------------------------
--- Benches: one tagged copy of ServerStorage.BenchTemplate on each BenchSpot.
--- First run moves the original workspace.Bench into ServerStorage as the template.
----------------------------------------------------------------------
-local CollectionService = game:GetService("CollectionService")
-local ServerStorage = game:GetService("ServerStorage")
-
-local template = ServerStorage:FindFirstChild("BenchTemplate")
-local original = workspace:FindFirstChild("Bench")
-if not template and original and original:IsA("Model") then
-	original.Name = "BenchTemplate"
-	original.Parent = ServerStorage
-	template = original
-elseif original then
-	original:Destroy() -- template already exists; drop the stray copy
-end
-
-local Benches = folder("Benches")
-if template then
-	local boxCFrame, boxSize = template:GetBoundingBox()
-	local pivot = template:GetPivot()
-	-- Turned 90° so the barbell (a scaled mesh, longer than the model's bounds) runs east-west
-	-- and doesn't overlap the next bench.
-	local turn = CFrame.Angles(0, math.rad(90), 0)
-	local pivotOffset = turn:VectorToWorldSpace(pivot.Position - boxCFrame.Position)
-	for i = 1, #benchZ do
-		local spot = BenchSpots["BenchSpot" .. i]
-		local bench = template:Clone()
-		bench.Name = "Bench" .. i
-		local target = Vector3.new(spot.Position.X, GROUND_TOP + 0.3 + boxSize.Y / 2, spot.Position.Z) + pivotOffset
-		bench:PivotTo(CFrame.new(target) * turn * pivot.Rotation)
-		CollectionService:AddTag(bench, "Bench")
-		bench.Parent = Benches
-	end
-else
-	warn("No workspace.Bench or ServerStorage.BenchTemplate found; benches not placed")
-end
-
 if recording then
 	CHS:FinishRecording(recording, Enum.FinishRecordingOperation.Commit)
 end
 
 print("✅ Public Park built. Check Workspace.PublicPark")
+return true -- ModuleScripts must return a value
