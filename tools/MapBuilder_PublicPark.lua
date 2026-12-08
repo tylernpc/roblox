@@ -60,12 +60,14 @@ local function disc(name, parent, diameter, thickness, pos, color, material)
 		CFrame.new(pos) * UPRIGHT, color, material, Enum.PartType.Cylinder)
 end
 
--- Floating text sign above a part
-local function sign(adornee, text, color, height)
+-- Floating text sign above a part. Sized in studs (scale) so it shrinks with distance
+-- like a real object; pixel-sized signs stay huge far away and pile on top of each other.
+local function sign(adornee, text, color, height, studsWide, maxDistance)
+	local width = studsWide or 12
 	local bb = Instance.new("BillboardGui")
-	bb.Size = UDim2.fromOffset(280, 70)
+	bb.Size = UDim2.fromScale(width, width / 4)
 	bb.StudsOffset = Vector3.new(0, height or 6, 0)
-	bb.MaxDistance = 150
+	bb.MaxDistance = maxDistance or 150
 	bb.Adornee = adornee
 
 	local label = Instance.new("TextLabel")
@@ -114,7 +116,7 @@ spawn.Parent = workspace
 ---------------------------------------------------------------------
 local liftFloor = part("LiftingFloor", Ground, Vector3.new(40, 0.3, 56),
 	CFrame.new(-80, GROUND_TOP + 0.15, 0), RUBBER, Enum.Material.Rubber)
-sign(liftFloor, "🏋️ Lifting Area", Color3.fromRGB(255, 196, 0), 10)
+sign(liftFloor, "🏋️ Lifting Area", Color3.fromRGB(255, 196, 0), 12, 24, 200)
 
 local benchZ = { -18, -6, 6, 18 }
 for i, z in benchZ do
@@ -129,7 +131,7 @@ end
 ---------------------------------------------------------------------
 local rivalFloor = part("LiftOffFloor", Ground, Vector3.new(40, 0.3, 64),
 	CFrame.new(92, GROUND_TOP + 0.15, 0), CONCRETE, Enum.Material.Concrete)
-sign(rivalFloor, "🥊 Lift-Offs", Color3.fromRGB(255, 90, 90), 10)
+sign(rivalFloor, "🥊 Lift-Offs", Color3.fromRGB(255, 90, 90), 14, 24, 200)
 
 local rivals = {
 	-- Targets/rewards live in Config.RIVALS; the labels here are just signs
@@ -142,7 +144,7 @@ for i, rival in rivals do
 		Vector3.new(92, GROUND_TOP + 0.5, rival.z), rival.color, Enum.Material.Neon)
 	pad:SetAttribute("RivalName", rival.name)
 	game:GetService("CollectionService"):AddTag(pad, "Rival")
-	sign(pad, rival.name .. "\n" .. rival.label, rival.color, 7)
+	sign(pad, rival.name .. "\n" .. rival.label, rival.color, 6, 10, 50) -- only readable up close
 end
 
 ---------------------------------------------------------------------
@@ -155,7 +157,7 @@ local barrier = part("GateBarrier", Gate, Vector3.new(19, 12, 1),
 	CFrame.new(0, GROUND_TOP + 6, -120), Color3.fromRGB(255, 50, 50), Enum.Material.ForceField)
 barrier:SetAttribute("UnlocksGym", "StripMall")
 barrier:SetAttribute("Cost", 2000)
-sign(barrier, "🔒 Strip Mall Gym\n$2,000", Color3.fromRGB(255, 255, 255), 10)
+sign(barrier, "🔒 Strip Mall Gym\n$2,000", Color3.fromRGB(255, 255, 255), 10, 16, 200)
 
 ---------------------------------------------------------------------
 -- Fence around the park (gap in the north for the gate)
