@@ -5,31 +5,26 @@
 
     "ReplicatedStorage": {
       "$className": "ReplicatedStorage",
-      "Config": {
-        "$path": "src/shared/Config.lua"
-      }
+      "$path": "src/shared",
+      "$ignoreUnknownInstances": true
     },
 
     "ServerScriptService": {
       "$className": "ServerScriptService",
+      "$path": "src/server",
+      "$ignoreUnknownInstances": true,
       "ProfileStore": {
         "$path": "src/vendor/ProfileStore.luau"
-      },
-      "PlayerData": {
-        "$path": "src/server/PlayerData.lua"
-      },
-      "BenchServer": {
-        "$path": "src/server/BenchServer.server.lua"
       }
     },
 
     "StarterPlayer": {
       "$className": "StarterPlayer",
+      "$ignoreUnknownInstances": true,
       "StarterPlayerScripts": {
         "$className": "StarterPlayerScripts",
-        "BenchClient": {
-          "$path": "src/client/BenchClient.client.lua"
-        }
+        "$path": "src/client",
+        "$ignoreUnknownInstances": true
       }
     }
   }
