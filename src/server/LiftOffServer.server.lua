@@ -129,7 +129,10 @@ local function addPad(pad)
 
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.ActionText = "Challenge"
-	prompt.ObjectText = `{rivalName} · ${rival.reward}`
+	local needed = Config.recommendedStrength(rivalName)
+	prompt.ObjectText = if needed > 0
+		then `{rivalName} · ${rival.reward} · needs 💪{needed}`
+		else `{rivalName} · ${rival.reward}`
 	prompt.HoldDuration = 0
 	prompt.MaxActivationDistance = 10
 	prompt.RequiresLineOfSight = false
