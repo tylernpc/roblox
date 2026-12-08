@@ -145,6 +145,12 @@ for i, rival in rivals do
 	pad:SetAttribute("RivalName", rival.name)
 	game:GetService("CollectionService"):AddTag(pad, "Rival")
 	sign(pad, rival.name .. "\n" .. rival.label, rival.color, 6, 10, 50) -- only readable up close
+
+	-- The pad is where the rival stands; an invisible wall keeps players off it
+	local blocker = disc("Blocker", pad, 10, 8, pad.Position + Vector3.new(0, 4, 0), rival.color)
+	blocker.Transparency = 1
+	blocker.CanQuery = false
+	blocker.CanTouch = false
 end
 
 ---------------------------------------------------------------------
