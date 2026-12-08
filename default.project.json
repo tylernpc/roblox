@@ -1,0 +1,36 @@
+{
+  "name": "CompetitiveLifts",
+  "tree": {
+    "$className": "DataModel",
+
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Config": {
+        "$path": "src/shared/Config.lua"
+      }
+    },
+
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "ProfileStore": {
+        "$path": "src/vendor/ProfileStore.luau"
+      },
+      "PlayerData": {
+        "$path": "src/server/PlayerData.lua"
+      },
+      "BenchServer": {
+        "$path": "src/server/BenchServer.server.lua"
+      }
+    },
+
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "BenchClient": {
+          "$path": "src/client/BenchClient.client.lua"
+        }
+      }
+    }
+  }
+}

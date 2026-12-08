@@ -1,0 +1,14 @@
+# Roblox Studio place files (large binary; keep .rbxlx for sharing if needed)
+*.rbxl
+*.rbxlx
+
+# Rojo build output
+build/
+
+# OS junk
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+*.suo
