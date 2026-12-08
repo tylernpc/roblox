@@ -1,5 +1,6 @@
--- BenchClient (LocalScript) -> StarterPlayer > StarterPlayerScripts
--- Client = input + UI + feedback. It only *asks* the server for reps.
+-- LiftClient (LocalScript) -> StarterPlayer > StarterPlayerScripts
+-- Client = input + UI + feedback while on lift equipment. It only *asks* the server for reps.
+-- The player's "Lifting" attribute holds the equipment type they're on (nil when not lifting).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -10,13 +11,13 @@ local player = Players.LocalPlayer
 local Config = require(ReplicatedStorage:WaitForChild("Config"))
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local liftEvent = remotes:WaitForChild("Lift")
-local stopEvent = remotes:WaitForChild("StopBench")
+local stopEvent = remotes:WaitForChild("StopLifting")
 
 ---------------------------------------------------------------------
 -- UI (built in code for now; swap for a designed UI later)
 ---------------------------------------------------------------------
 local gui = Instance.new("ScreenGui")
-gui.Name = "BenchUI"
+gui.Name = "LiftUI"
 gui.ResetOnSpawn = false
 gui.Enabled = false
 gui.Parent = player:WaitForChild("PlayerGui")
@@ -60,14 +61,14 @@ stopCorner.Parent = stopButton
 ---------------------------------------------------------------------
 local lastRep = 0
 
-local function showPopup()
+local function showPopup(amount)
 	local popup = Instance.new("TextLabel")
 	popup.BackgroundTransparency = 1
 	popup.AnchorPoint = Vector2.new(0.5, 1)
 	popup.Position = UDim2.new(0.5 + (math.random() - 0.5) * 0.15, 0, 1, -150)
 	popup.Size = UDim2.fromOffset(160, 50)
 	popup.Font = Enum.Font.FredokaOne
-	popup.Text = "+" .. Config.STRENGTH_PER_REP .. " 💪"
+	popup.Text = "+" .. amount .. " 💪"
 	popup.TextScaled = true
 	popup.TextColor3 = Color3.fromRGB(255, 255, 255)
 	popup.TextStrokeTransparency = 0.3
@@ -85,7 +86,8 @@ local function showPopup()
 end
 
 local function doRep()
-	if not player:GetAttribute("Benching") then
+	local equipment = Config.EQUIPMENT[player:GetAttribute("Lifting")]
+	if not equipment then
 		return
 	end
 
@@ -98,10 +100,10 @@ local function doRep()
 
 	liftEvent:FireServer()
 
-	-- Feedback: button "pop" + floating +1
+	-- Feedback: button "pop" + floating +N
 	liftButton.Size = UDim2.fromOffset(200, 80)
 	TweenService:Create(liftButton, TweenInfo.new(0.15, Enum.EasingStyle.Back), { Size = BUTTON_SIZE }):Play()
-	showPopup()
+	showPopup(equipment.strengthPerRep)
 end
 
 ---------------------------------------------------------------------
@@ -113,7 +115,7 @@ stopButton.Activated:Connect(function()
 	stopEvent:FireServer()
 end)
 
--- Space or click anywhere also lifts while benching
+-- Space or click anywhere also lifts
 UserInputService.InputBegan:Connect(function(input, gameProcessed)
 	if gameProcessed then
 		return
@@ -123,7 +125,7 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
 	end
 end)
 
--- Show the UI only while benching
-player:GetAttributeChangedSignal("Benching"):Connect(function()
-	gui.Enabled = player:GetAttribute("Benching") == true
+-- Show the UI only while lifting
+player:GetAttributeChangedSignal("Lifting"):Connect(function()
+	gui.Enabled = player:GetAttribute("Lifting") ~= nil
 end)

@@ -1,10 +1,18 @@
 -- Config (ModuleScript) -> ReplicatedStorage
--- Shared tuning values. Both server and client read these.
+-- Shared tuning values. Server, client and MapBuilder all read these.
 
 local Config = {
-	STRENGTH_PER_REP = 1,     -- Strength gained per rep
 	REP_COOLDOWN = 0.35,      -- seconds between reps (anti auto-clicker)
-	MAX_BENCH_DISTANCE = 12,  -- studs; server rejects reps if player isn't at the bench
+	MAX_LIFT_DISTANCE = 12,   -- studs; server rejects reps if player isn't at their equipment
+
+	-- Equipment types (attribute "Equipment" on models tagged "Lift"). Better gear = more
+	-- Strength per rep, unlocked by reaching a Strength threshold.
+	EQUIPMENT = {
+		Dumbbells = { name = "Dumbbells", strengthPerRep = 1, requires = 0 },
+		Bench = { name = "Bench Press", strengthPerRep = 2, requires = 25 },
+		TireFlip = { name = "Tire Flip", strengthPerRep = 4, requires = 150 },
+	},
+	EQUIPMENT_ORDER = { "Dumbbells", "Bench", "TireFlip" }, -- weakest first
 
 	-- Lift-offs: reach the rival's target within the time limit to win Cash
 	LIFTOFF_DURATION = 10,           -- seconds
@@ -14,15 +22,30 @@ local Config = {
 	LIFTOFF_STRENGTH_PER_POWER = 25, -- each 25 Strength adds +1 Lift Power (smooth, every rep counts)
 	LIFTOFF_EXPECTED_CLICKS = 60,    -- a typical player's clicks per match (~6/sec); sets "recommended" Strength
 
-	-- Keyed by the pad's RivalName attribute.
-	-- Big Rick beatable at 0 Strength, Mike at ~100 (~40s benching), Forklift at ~300 (~2 min).
+	-- Public Park rivals, easiest first. Rewards sum to $2,000 = the Strip Mall gate, so beating
+	-- each once opens the next gym. Target = 60 clicks at the Strength in the comment.
 	RIVALS = {
-		["Big Rick"] = { target = 40, reward = 150 },
-		["Mountain Mike"] = { target = 300, reward = 400 },
-		["The Forklift"] = { target = 800, reward = 900 },
+		{ name = "Big Rick", target = 40, reward = 25 },         -- 💪0
+		{ name = "Pigeon Pete", target = 84, reward = 50 },      -- 💪10
+		{ name = "Jogging Janet", target = 120, reward = 75 },   -- 💪25
+		{ name = "Protein Paul", target = 180, reward = 100 },   -- 💪50
+		{ name = "Mountain Mike", target = 276, reward = 150 },  -- 💪90
+		{ name = "Gym Bro Greg", target = 420, reward = 200 },   -- 💪150
+		{ name = "Lightning Legs", target = 588, reward = 300 }, -- 💪220
+		{ name = "Iron Ivan", target = 828, reward = 400 },      -- 💪320
+		{ name = "The Forklift", target = 1140, reward = 700 },  -- 💪450
 	},
-	RIVAL_ORDER = { "Big Rick", "Mountain Mike", "The Forklift" }, -- easiest first
 }
+
+-- Rival entry by name (the pad's RivalName attribute), or nil
+function Config.getRival(name)
+	for _, rival in Config.RIVALS do
+		if rival.name == name then
+			return rival
+		end
+	end
+	return nil
+end
 
 -- Lift Power: points one lift-off click is worth (fractional)
 function Config.liftPower(strength)
@@ -30,8 +53,8 @@ function Config.liftPower(strength)
 end
 
 -- Strength a typical clicker needs to beat a rival
-function Config.recommendedStrength(rivalName)
-	local powerNeeded = Config.RIVALS[rivalName].target / Config.LIFTOFF_EXPECTED_CLICKS
+function Config.recommendedStrength(rival)
+	local powerNeeded = rival.target / Config.LIFTOFF_EXPECTED_CLICKS
 	return math.max(0, math.ceil((powerNeeded - 1) * Config.LIFTOFF_STRENGTH_PER_POWER))
 end
 

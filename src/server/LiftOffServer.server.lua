@@ -54,11 +54,11 @@ local function finish(player, won)
 end
 
 local function start(player, pad)
-	if sessions[player] or player:GetAttribute("Benching") or not PlayerData.Get(player) then
+	if sessions[player] or player:GetAttribute("Lifting") or not PlayerData.Get(player) then
 		return
 	end
 	local rivalName = pad:GetAttribute("RivalName")
-	local rival = Config.RIVALS[rivalName]
+	local rival = Config.getRival(rivalName)
 	local root = getRoot(player)
 	if not rival or not root then
 		return
@@ -121,7 +121,7 @@ end)
 ---------------------------------------------------------------------
 local function addPad(pad)
 	local rivalName = pad:GetAttribute("RivalName")
-	local rival = Config.RIVALS[rivalName]
+	local rival = Config.getRival(rivalName)
 	if not pad:IsA("BasePart") or not rival then
 		warn(`[LiftOffServer] {pad:GetFullName()} needs to be a Part with a RivalName from Config.RIVALS`)
 		return
@@ -129,7 +129,7 @@ local function addPad(pad)
 
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.ActionText = "Challenge"
-	local needed = Config.recommendedStrength(rivalName)
+	local needed = Config.recommendedStrength(rival)
 	prompt.ObjectText = if needed > 0
 		then `{rivalName} · ${rival.reward} · needs 💪{needed}`
 		else `{rivalName} · ${rival.reward}`

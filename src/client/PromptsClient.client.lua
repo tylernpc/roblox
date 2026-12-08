@@ -1,5 +1,5 @@
 -- PromptsClient (LocalScript) -> StarterPlayer > StarterPlayerScripts
--- Hides every ProximityPrompt while the player is busy (benching or in a lift-off), and makes
+-- Hides every ProximityPrompt while the player is busy (lifting or in a lift-off), and makes
 -- keyboard players press the key: a stray mouse click on a prompt shouldn't start anything.
 
 local Players = game:GetService("Players")
@@ -9,10 +9,10 @@ local UserInputService = game:GetService("UserInputService")
 local player = Players.LocalPlayer
 
 local function update()
-	local busy = player:GetAttribute("Benching") or player:GetAttribute("InLiftOff")
+	local busy = player:GetAttribute("Lifting") or player:GetAttribute("InLiftOff")
 	ProximityPromptService.Enabled = not busy
 end
-player:GetAttributeChangedSignal("Benching"):Connect(update)
+player:GetAttributeChangedSignal("Lifting"):Connect(update)
 player:GetAttributeChangedSignal("InLiftOff"):Connect(update)
 update()
 

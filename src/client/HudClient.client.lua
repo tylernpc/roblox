@@ -88,13 +88,13 @@ meterText.Parent = meter
 local function updateMeter(strength)
 	-- First rival you aren't strong enough for yet; the bar fills from the previous milestone
 	local previous = 0
-	for _, name in Config.RIVAL_ORDER do
-		local needed = Config.recommendedStrength(name)
+	for _, rival in Config.RIVALS do
+		local needed = Config.recommendedStrength(rival)
 		if strength < needed then
 			local progress = (strength - previous) / (needed - previous)
 			TweenService:Create(fill, TweenInfo.new(0.2), { Size = UDim2.fromScale(progress, 1) }):Play()
 			fill.BackgroundColor3 = YELLOW
-			meterText.Text = `Next: {name} · {Format.commas(strength)} / {Format.commas(needed)} 💪`
+			meterText.Text = `Next: {rival.name} · {Format.commas(strength)} / {Format.commas(needed)} 💪`
 			return
 		end
 		previous = needed

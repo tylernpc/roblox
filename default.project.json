@@ -10,7 +10,7 @@
       "Remotes": {
         "$className": "Folder",
         "Lift": { "$className": "RemoteEvent" },
-        "StopBench": { "$className": "RemoteEvent" },
+        "StopLifting": { "$className": "RemoteEvent" },
         "LiftOffClick": { "$className": "RemoteEvent" },
         "LiftOffState": { "$className": "RemoteEvent" },
         "Notify": { "$className": "RemoteEvent" }
@@ -23,6 +23,14 @@
       "$ignoreUnknownInstances": true,
       "ProfileStore": {
         "$path": "src/vendor/ProfileStore.luau"
+      }
+    },
+
+    "ServerStorage": {
+      "$className": "ServerStorage",
+      "$ignoreUnknownInstances": true,
+      "Tools": {
+        "$path": "tools"
       }
     },
 
