@@ -10,6 +10,8 @@ local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage:WaitForChild("Config"))
 local Format = require(ReplicatedStorage:WaitForChild("Format"))
+local Banner = require(script.Parent:WaitForChild("Banner"))
+local showBanner = Banner.show
 
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -93,30 +95,6 @@ liftButton.TextScaled = true
 liftButton.TextColor3 = Color3.new(1, 1, 1)
 liftButton.Parent = gui
 corner(liftButton, 16)
-
--- Result banner lives in its own always-on gui so it outlives the match UI
-local bannerGui = Instance.new("ScreenGui")
-bannerGui.Name = "LiftOffBanner"
-bannerGui.ResetOnSpawn = false
-bannerGui.Parent = player.PlayerGui
-
-local function showBanner(message, color)
-	local banner = text(bannerGui, {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.35),
-		Size = UDim2.fromOffset(600, 90),
-		Text = message,
-		TextColor3 = color,
-		TextStrokeTransparency = 0,
-	})
-	task.delay(1.8, function()
-		local tween = TweenService:Create(banner, TweenInfo.new(0.6), { TextTransparency = 1, TextStrokeTransparency = 1 })
-		tween:Play()
-		tween.Completed:Connect(function()
-			banner:Destroy()
-		end)
-	end)
-end
 
 ---------------------------------------------------------------------
 -- Match state

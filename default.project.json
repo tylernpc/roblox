@@ -12,7 +12,8 @@
         "Lift": { "$className": "RemoteEvent" },
         "StopBench": { "$className": "RemoteEvent" },
         "LiftOffClick": { "$className": "RemoteEvent" },
-        "LiftOffState": { "$className": "RemoteEvent" }
+        "LiftOffState": { "$className": "RemoteEvent" },
+        "Notify": { "$className": "RemoteEvent" }
       }
     },
 
