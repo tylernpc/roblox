@@ -118,7 +118,7 @@ sign(liftFloor, "🏋️ Lifting Area", Color3.fromRGB(255, 196, 0), 10)
 
 local benchZ = { -18, -6, 6, 18 }
 for i, z in benchZ do
-	local spot = part("BenchSpot" .. i, BenchSpots, Vector3.new(8, 0.2, 5),
+	local spot = part("BenchSpot" .. i, BenchSpots, Vector3.new(6, 0.2, 8),
 		CFrame.new(-80, GROUND_TOP + 0.4, z), Color3.fromRGB(255, 196, 0), Enum.Material.Neon)
 	spot.Transparency = 0.6
 	spot.CanCollide = false
@@ -227,13 +227,16 @@ local Benches = folder("Benches")
 if template then
 	local boxCFrame, boxSize = template:GetBoundingBox()
 	local pivot = template:GetPivot()
-	local pivotOffset = pivot.Position - boxCFrame.Position
+	-- Turned 90° so the barbell (a scaled mesh, longer than the model's bounds) runs east-west
+	-- and doesn't overlap the next bench.
+	local turn = CFrame.Angles(0, math.rad(90), 0)
+	local pivotOffset = turn:VectorToWorldSpace(pivot.Position - boxCFrame.Position)
 	for i = 1, #benchZ do
 		local spot = BenchSpots["BenchSpot" .. i]
 		local bench = template:Clone()
 		bench.Name = "Bench" .. i
 		local target = Vector3.new(spot.Position.X, GROUND_TOP + 0.3 + boxSize.Y / 2, spot.Position.Z) + pivotOffset
-		bench:PivotTo(CFrame.new(target) * pivot.Rotation)
+		bench:PivotTo(CFrame.new(target) * turn * pivot.Rotation)
 		CollectionService:AddTag(bench, "Bench")
 		bench.Parent = Benches
 	end
