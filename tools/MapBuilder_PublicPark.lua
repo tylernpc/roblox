@@ -132,6 +132,7 @@ local rivalFloor = part("LiftOffFloor", Ground, Vector3.new(40, 0.3, 64),
 sign(rivalFloor, "🥊 Lift-Offs", Color3.fromRGB(255, 90, 90), 10)
 
 local rivals = {
+	-- Targets/rewards live in Config.RIVALS; the labels here are just signs
 	{ name = "Big Rick", label = "Easy · $150", z = 20, color = Color3.fromRGB(80, 200, 90) },
 	{ name = "Mountain Mike", label = "Medium · $400", z = 0, color = Color3.fromRGB(255, 160, 40) },
 	{ name = "The Forklift", label = "Hard · $900", z = -20, color = Color3.fromRGB(230, 60, 60) },
@@ -140,6 +141,7 @@ for i, rival in rivals do
 	local pad = disc("RivalSpot" .. i, RivalSpots, 10, 0.4,
 		Vector3.new(92, GROUND_TOP + 0.5, rival.z), rival.color, Enum.Material.Neon)
 	pad:SetAttribute("RivalName", rival.name)
+	game:GetService("CollectionService"):AddTag(pad, "Rival")
 	sign(pad, rival.name .. "\n" .. rival.label, rival.color, 7)
 end
 
