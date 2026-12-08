@@ -9,6 +9,7 @@
 
 local CHS = game:GetService("ChangeHistoryService")
 local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
 local ServerStorage = game:GetService("ServerStorage")
 local recording = CHS:TryBeginRecording("Build Public Park")
 
@@ -39,6 +40,7 @@ local Paths = folder("Paths")
 local Fence = folder("Fence")
 local LiftStations = folder("LiftStations")
 local RivalSpots = folder("RivalSpots")
+local NPCs = folder("NPCs")
 local Gate = folder("Gate")
 local Decor = folder("Decor")
 
@@ -106,8 +108,17 @@ disc("Plaza", Paths, 60, 0.2, Vector3.new(0, GROUND_TOP + 0.1, 0), CONCRETE, Enu
 local y = GROUND_TOP + 0.1
 part("PathSouth", Paths, Vector3.new(14, 0.2, 90), CFrame.new(0, y, 75), CONCRETE, Enum.Material.Concrete)
 part("PathNorth", Paths, Vector3.new(14, 0.2, 90), CFrame.new(0, y, -75), CONCRETE, Enum.Material.Concrete)
-part("PathEast", Paths, Vector3.new(45, 0.2, 14), CFrame.new(52, y, 0), CONCRETE, Enum.Material.Concrete)
-part("PathWest", Paths, Vector3.new(30, 0.2, 14), CFrame.new(-45, y, 0), CONCRETE, Enum.Material.Concrete)
+
+-- Straight path from the plaza's edge to a zone (it runs under the zone's floor)
+local PLAZA_RADIUS = 30
+local function pathTo(name, target)
+	local flat = Vector3.new(target.X, 0, target.Z)
+	local start = flat.Unit * (PLAZA_RADIUS - 1)
+	local length = (flat - start).Magnitude
+	local mid = (start + flat) / 2
+	part(name, Paths, Vector3.new(10, 0.2, length),
+		CFrame.lookAt(Vector3.new(mid.X, y, mid.Z), Vector3.new(flat.X, y, flat.Z)), CONCRETE, Enum.Material.Concrete)
+end
 
 ---------------------------------------------------------------------
 -- Spawn (south end). Reuses the existing SpawnLocation if there is one.
@@ -119,16 +130,57 @@ spawn.CFrame = CFrame.new(0, GROUND_TOP + 0.5, 100)
 spawn.Parent = workspace
 
 ---------------------------------------------------------------------
--- Lifting area (west): one column per equipment tier (Config.EQUIPMENT_ORDER), weakest
--- nearest the edge, 4 stations each. Each station is a Model tagged "Lift" with an
--- Equipment attribute; LiftServer does the rest.
+-- NPCs: plain R15 rigs built from a Config look (greybox; real characters come in the
+-- art pass). Tagged "NPC" so NpcServer plays an idle animation.
 ---------------------------------------------------------------------
-local liftFloor = part("LiftingFloor", Ground, Vector3.new(50, 0.3, 56),
-	CFrame.new(-85, GROUND_TOP + 0.15, 0), RUBBER, Enum.Material.Rubber)
-sign(liftFloor, "🏋️ Lifting Area", Color3.fromRGB(255, 196, 0), 16, 20, 200)
+local function npc(name, look, feet, faceToward)
+	local desc = Instance.new("HumanoidDescription")
+	desc.HeightScale = look.height
+	desc.WidthScale = look.width
+	desc.DepthScale = look.width
+	desc.HeadColor = look.skin
+	desc.LeftArmColor = look.skin
+	desc.RightArmColor = look.skin
+	desc.TorsoColor = look.shirt
+	desc.LeftLegColor = look.pants
+	desc.RightLegColor = look.pants
 
+	local rig = Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)
+	rig.Name = name
+	rig.Humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None -- we draw our own signs
+	rig.HumanoidRootPart.Anchored = true
+	rig:PivotTo(CFrame.lookAt(feet, Vector3.new(faceToward.X, feet.Y, faceToward.Z)))
+
+	-- Stand the feet on the ground
+	local box, size = rig:GetBoundingBox()
+	rig:PivotTo(rig:GetPivot() + Vector3.new(0, feet.Y - (box.Position.Y - size.Y / 2), 0))
+
+	CollectionService:AddTag(rig, "NPC")
+	rig.Parent = NPCs
+	return rig, size.Y
+end
+
+---------------------------------------------------------------------
+-- Layout: the park is a loop of six zones. West = equipment (one tier per zone),
+-- east = lift-off rings (three rivals each). South zones (near spawn) are the easiest,
+-- north zones (near the gate) the hardest.
+---------------------------------------------------------------------
+local EQUIPMENT_ZONES = {
+	Dumbbells = { title = "Dumbbell Corner", center = Vector3.new(-80, 0, 70) },
+	Bench = { title = "Bench Zone", center = Vector3.new(-85, 0, 0) },
+	TireFlip = { title = "Tire Yard", center = Vector3.new(-80, 0, -70) },
+}
+local RIVAL_RINGS = {
+	{ title = "Rookie Ring", center = Vector3.new(80, 0, 70) },
+	{ title = "Contender Ring", center = Vector3.new(85, 0, 0) },
+	{ title = "Champion Ring", center = Vector3.new(80, 0, -70) },
+}
+
+---------------------------------------------------------------------
+-- Equipment zones: 4 stations in a row plus a coach. Each station is a Model tagged "Lift"
+-- with an Equipment attribute; LiftServer does the rest.
+---------------------------------------------------------------------
 local STATION_Z = { -18, -6, 6, 18 }
-local COLUMN_X = { Dumbbells = -102, Bench = -85, TireFlip = -68 }
 local TIER_COLOR = {
 	Dumbbells = Color3.fromRGB(200, 200, 205),
 	Bench = Color3.fromRGB(255, 196, 0),
@@ -209,43 +261,56 @@ end
 
 for _, kind in Config.EQUIPMENT_ORDER do
 	local equipment = Config.EQUIPMENT[kind]
-	local x = COLUMN_X[kind]
-	for i, z in STATION_Z do
+	local zone = EQUIPMENT_ZONES[kind]
+	local cx, cz = zone.center.X, zone.center.Z
+
+	local floor = part(kind .. "Floor", Ground, Vector3.new(30, 0.3, 48),
+		CFrame.new(cx, GROUND_TOP + 0.15, cz), RUBBER, Enum.Material.Rubber)
+	local label = `{zone.title}\n{equipment.name} · +{equipment.strengthPerRep} 💪 per rep`
+	if equipment.requires > 0 then
+		label ..= ` · needs {equipment.requires}`
+	end
+	sign(floor, label, TIER_COLOR[kind], 14, 18, 200)
+	pathTo("PathTo" .. kind, zone.center)
+
+	for i, dz in STATION_Z do
 		local model = newStation(kind, i)
-		builders[kind](model, x, z)
+		builders[kind](model, cx, cz + dz)
 		model.Parent = LiftStations
 	end
 
-	-- Sign post at the north end of the column
-	local post = part(kind .. "Sign", LiftStations, Vector3.new(0.6, 7, 0.6),
-		CFrame.new(x, GROUND_TOP + 3.5, -26), METAL, Enum.Material.Metal)
-	local label = equipment.name .. "\n+" .. equipment.strengthPerRep .. " 💪 per rep"
-	if equipment.requires > 0 then
-		label ..= " · needs " .. equipment.requires
-	end
-	sign(post, label, TIER_COLOR[kind], 6, 11, 90)
+	-- Coach at the plaza-side corner, facing the plaza
+	local coach = equipment.coach
+	local feet = Vector3.new(cx + 12, GROUND_TOP + 0.3, cz + (cz >= 0 and -20 or 20))
+	local rig, height = npc(coach.name, coach.look, feet, Vector3.zero)
+	sign(rig.HumanoidRootPart, `{coach.name}\n"{coach.tip}"`, TIER_COLOR[kind], height / 2 + 2, 12, 60)
 end
 
 ---------------------------------------------------------------------
--- Lift-off area (east): one pad per rival in Config.RIVALS, 3x3 grid. Easiest row is
--- south (nearest spawn), hardest north toward the gate. Players stand 7 studs west of a
--- pad facing east, so columns are 16 apart to leave room.
+-- Lift-off rings: three rivals each (Config.RIVALS in order). A rival stands on their pad
+-- facing west; the challenger is placed 7 studs west of the pad (LiftOffServer).
 ---------------------------------------------------------------------
-local rivalFloor = part("LiftOffFloor", Ground, Vector3.new(52, 0.3, 80),
-	CFrame.new(90, GROUND_TOP + 0.15, 0), CONCRETE, Enum.Material.Concrete)
-sign(rivalFloor, "🥊 Lift-Offs", Color3.fromRGB(255, 90, 90), 18, 20, 200)
-
-local GRID_X = { 74, 90, 106 }
-local GRID_Z = { 24, 0, -24 }
+local RING_Z = { 13, 0, -13 }
 local EASY, HARD = Color3.fromRGB(80, 200, 90), Color3.fromRGB(230, 50, 50)
+
+for r, ring in RIVAL_RINGS do
+	local cx, cz = ring.center.X, ring.center.Z
+	local floor = part("Ring" .. r .. "Floor", Ground, Vector3.new(30, 0.3, 44),
+		CFrame.new(cx, GROUND_TOP + 0.15, cz), CONCRETE, Enum.Material.Concrete)
+	sign(floor, "🥊 " .. ring.title, Color3.fromRGB(255, 90, 90), 16, 16, 200)
+	pathTo("PathToRing" .. r, ring.center)
+end
+
 for i, rival in Config.RIVALS do
-	local col, row = (i - 1) % 3 + 1, math.ceil(i / 3)
+	local ring = RIVAL_RINGS[math.ceil(i / 3)]
 	local color = EASY:Lerp(HARD, (i - 1) / math.max(1, #Config.RIVALS - 1))
-	local pad = disc("RivalSpot" .. i, RivalSpots, 8, 0.4,
-		Vector3.new(GRID_X[col], GROUND_TOP + 0.5, GRID_Z[row]), color, Enum.Material.Neon)
+	local padPos = Vector3.new(ring.center.X + 7, GROUND_TOP + 0.5, ring.center.Z + RING_Z[(i - 1) % 3 + 1])
+	local pad = disc("RivalSpot" .. i, RivalSpots, 8, 0.4, padPos, color, Enum.Material.Neon)
 	pad:SetAttribute("RivalName", rival.name)
 	CollectionService:AddTag(pad, "Rival")
-	sign(pad, `{rival.name}\n#{i} · ${rival.reward}`, color, 6, 9, 40) -- only readable up close
+
+	local _, height = npc(rival.name, rival.look, padPos + Vector3.new(0, 0.2, 0), padPos - Vector3.new(10, 0, 0))
+	sign(pad, `{rival.name}\n#{i} · ${rival.reward}`, color, height + 2, 9, 45) -- only readable up close
 
 	-- The pad is where the rival stands; an invisible wall keeps players off it
 	local blocker = disc("Blocker", pad, 8, 20, pad.Position + Vector3.new(0, 10, 0), color) -- too tall to jump onto
@@ -296,10 +361,11 @@ water.Transparency = 0.3
 part("FountainSpout", Decor, Vector3.new(6, 2, 2), CFrame.new(0, GROUND_TOP + 4, 0) * UPRIGHT,
 	CONCRETE, Enum.Material.Concrete, Enum.PartType.Cylinder)
 
+-- Kept clear of the six zones
 local trees = {
-	{ -100, -100 }, { 100, -100 }, { -100, 100 }, { 100, 100 },
-	{ -40, 100 }, { 40, 100 }, { -40, -100 }, { 40, -100 },
-	{ -100, 60 }, { 100, 60 }, { -100, -60 }, { 100, -60 },
+	{ -105, -105 }, { 105, -105 }, { -105, 105 }, { 105, 105 },
+	{ -40, 105 }, { 40, 105 }, { -40, -105 }, { 40, -105 },
+	{ -108, 35 }, { 108, 35 }, { -108, -35 }, { 108, -35 },
 }
 for i, pos in trees do
 	local x, z = pos[1], pos[2]
