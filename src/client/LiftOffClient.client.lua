@@ -124,10 +124,10 @@ end
 local match = nil -- { rival, target, endsAt }
 local lastClick = 0
 
-local function myBurst()
+local function myPower()
 	local stats = player:FindFirstChild("leaderstats")
 	local strength = stats and stats:FindFirstChild("Strength")
-	return Config.liftOffBurst(strength and strength.Value or 0)
+	return Config.liftPower(strength and strength.Value or 0)
 end
 
 local function showPopup(amount)
@@ -135,7 +135,7 @@ local function showPopup(amount)
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.new(0.5 + (math.random() - 0.5) * 0.15, 0, 1, -150),
 		Size = UDim2.fromOffset(160, 50),
-		Text = "+" .. amount,
+		Text = "+" .. Format.oneDecimal(amount),
 		TextColor3 = YELLOW,
 	})
 	local tween = TweenService:Create(popup, TweenInfo.new(0.6), {
@@ -162,7 +162,7 @@ local function doClick()
 
 	liftButton.Size = UDim2.fromOffset(200, 80)
 	TweenService:Create(liftButton, TweenInfo.new(0.12, Enum.EasingStyle.Back), { Size = BUTTON_SIZE }):Play()
-	showPopup(myBurst())
+	showPopup(myPower())
 end
 
 RunService.RenderStepped:Connect(function()
@@ -176,7 +176,7 @@ RunService.RenderStepped:Connect(function()
 	timerLabel.Text = string.format("%.1fs", remaining)
 	youFill.Size = UDim2.fromScale(math.clamp(myScore / match.target, 0, 1), 1)
 	rivalFill.Size = UDim2.fromScale(math.clamp(rivalScore / match.target, 0, 1), 1)
-	youCount.Text = `{myScore} / {match.target}`
+	youCount.Text = `{math.floor(myScore)} / {match.target}`
 	rivalCount.Text = `{math.floor(rivalScore)} / {match.target}`
 end)
 

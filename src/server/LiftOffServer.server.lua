@@ -1,6 +1,6 @@
 -- LiftOffServer (Script) -> ServerScriptService
 -- Lift-offs: press E on a rival pad (tag "Rival", attribute RivalName), then reach the
--- rival's target before time runs out. Each click is worth Config.liftOffBurst(Strength).
+-- rival's target before time runs out. Each click is worth Config.liftPower(Strength).
 -- The server keeps the score; the client only reports clicks.
 
 local CollectionService = game:GetService("CollectionService")
@@ -108,7 +108,7 @@ clickEvent.OnServerEvent:Connect(function(player)
 	session.lastClick = now
 
 	local data = PlayerData.Get(player)
-	session.score += Config.liftOffBurst(data and data.Strength or 0)
+	session.score += Config.liftPower(data and data.Strength or 0)
 	player:SetAttribute("LiftOffScore", session.score)
 
 	if session.score >= session.target then

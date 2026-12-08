@@ -9,6 +9,11 @@ function Format.commas(n)
 	return (digits:reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", ""))
 end
 
+-- 2.94 -> "2.9"
+function Format.oneDecimal(n)
+	return string.format("%.1f", n)
+end
+
 -- 1234 -> "$1,234"
 function Format.cash(n)
 	return "$" .. Format.commas(n)

@@ -11,19 +11,20 @@ local Config = {
 	LIFTOFF_CLICK_COOLDOWN = 0.08,   -- max ~12 counted clicks/sec (anti auto-clicker)
 	LIFTOFF_WIN_COOLDOWN = 30,       -- seconds before the same rival can be beaten again
 	LIFTOFF_LOSE_COOLDOWN = 3,
-	LIFTOFF_STRENGTH_PER_BONUS = 50, -- every 50 Strength adds +1 to each click
+	LIFTOFF_STRENGTH_PER_POWER = 25, -- each 25 Strength adds +1 Lift Power (smooth, every rep counts)
 
-	-- Keyed by the pad's RivalName attribute
+	-- Keyed by the pad's RivalName attribute. Targets assume ~6 clicks/sec (60 clicks):
+	-- Big Rick beatable at 0 Strength, Mike at ~100 (~40s benching), Forklift at ~300 (~2 min).
 	RIVALS = {
 		["Big Rick"] = { target = 40, reward = 150 },
-		["Mountain Mike"] = { target = 150, reward = 400 },
-		["The Forklift"] = { target = 400, reward = 900 },
+		["Mountain Mike"] = { target = 300, reward = 400 },
+		["The Forklift"] = { target = 800, reward = 900 },
 	},
 }
 
--- Points one lift-off click is worth
-function Config.liftOffBurst(strength)
-	return 1 + math.floor(strength / Config.LIFTOFF_STRENGTH_PER_BONUS)
+-- Lift Power: points one lift-off click is worth (fractional)
+function Config.liftPower(strength)
+	return 1 + strength / Config.LIFTOFF_STRENGTH_PER_POWER
 end
 
 return Config
