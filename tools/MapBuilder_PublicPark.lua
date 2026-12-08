@@ -147,7 +147,7 @@ for i, rival in rivals do
 	sign(pad, rival.name .. "\n" .. rival.label, rival.color, 6, 10, 50) -- only readable up close
 
 	-- The pad is where the rival stands; an invisible wall keeps players off it
-	local blocker = disc("Blocker", pad, 10, 8, pad.Position + Vector3.new(0, 4, 0), rival.color)
+	local blocker = disc("Blocker", pad, 10, 20, pad.Position + Vector3.new(0, 10, 0), rival.color) -- too tall to jump onto
 	blocker.Transparency = 1
 	blocker.CanQuery = false
 	blocker.CanTouch = false
@@ -174,6 +174,16 @@ part("FenceEast", Fence, Vector3.new(1, 5, 240), CFrame.new(120, fy, 0), WOOD, E
 part("FenceWest", Fence, Vector3.new(1, 5, 240), CFrame.new(-120, fy, 0), WOOD, Enum.Material.WoodPlanks)
 part("FenceNorthLeft", Fence, Vector3.new(107.5, 5, 1), CFrame.new(-66.25, fy, -120), WOOD, Enum.Material.WoodPlanks)
 part("FenceNorthRight", Fence, Vector3.new(107.5, 5, 1), CFrame.new(66.25, fy, -120), WOOD, Enum.Material.WoodPlanks)
+
+-- The fence is jumpable (5 studs; a jump reaches ~7), so each segment gets a tall invisible wall
+local WALL_HEIGHT = 60
+for _, fence in Fence:GetChildren() do
+	local wall = part(fence.Name .. "Wall", Fence, Vector3.new(fence.Size.X, WALL_HEIGHT, fence.Size.Z),
+		CFrame.new(fence.Position.X, GROUND_TOP + WALL_HEIGHT / 2, fence.Position.Z), WOOD)
+	wall.Transparency = 1
+	wall.CanQuery = false
+	wall.CanTouch = false
+end
 
 ---------------------------------------------------------------------
 -- Decor: fountain, trees, park benches, leaderboard board
