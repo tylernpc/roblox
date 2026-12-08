@@ -1,14 +1,15 @@
--- MapBuilder: Public Park (greybox / blockout)
+-- MapBuilder: Public Park
 -- HOW TO RUN: In Studio (NOT while playtesting), paste this line into the Command Bar:
 --   require(game.ServerStorage.Tools.MapBuilder_PublicPark:Clone())
 -- (Rojo syncs tools/ into ServerStorage.Tools; :Clone() skips the require cache so it re-runs.)
--- Safe to re-run: it deletes and rebuilds Workspace.PublicPark. Ctrl+Z undoes it.
+-- Safe to re-run: it deletes and rebuilds Workspace.PublicPark (and re-applies Lighting). Ctrl+Z undoes it.
 --
--- This lays out WHERE things go with simple blocks. Swap the placeholders
--- for Creator Store / AI-generated models later.
+-- Everything is built from parts in code (no Toolbox models), so it's reproducible and
+-- free of third-party scripts. Swap pieces for custom meshes in the art pass.
 
 local CHS = game:GetService("ChangeHistoryService")
 local CollectionService = game:GetService("CollectionService")
+local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ServerStorage = game:GetService("ServerStorage")
 local recording = CHS:TryBeginRecording("Build Public Park")
@@ -18,6 +19,7 @@ local recording = CHS:TryBeginRecording("Build Public Park")
 local Config = require(game:GetService("ReplicatedStorage").Config:Clone())
 
 local GROUND_TOP = 1 -- studs; top of the park's grass
+local rng = Random.new(7) -- fixed seed: trees/flowers land in the same spots every run
 
 local old = workspace:FindFirstChild("PublicPark")
 if old then
@@ -43,8 +45,33 @@ local RivalSpots = folder("RivalSpots")
 local NPCs = folder("NPCs")
 local Gate = folder("Gate")
 local Decor = folder("Decor")
+local Trees = folder("Trees")
+local Surroundings = folder("Surroundings")
 
--- Make an anchored part. `shape` is optional (Enum.PartType)
+---------------------------------------------------------------------
+-- Palette
+---------------------------------------------------------------------
+local rgb = Color3.fromRGB
+local GRASS = rgb(92, 148, 72)
+local GRASS_OUTER = rgb(78, 128, 60)
+local PAVING = rgb(214, 204, 184)
+local PLAZA_BRICK = rgb(176, 104, 80)
+local CONCRETE = rgb(196, 194, 188)
+local STONE = rgb(150, 146, 140)
+local RUBBER = rgb(45, 45, 50)
+local WOOD = rgb(124, 88, 58)
+local DARK_WOOD = rgb(92, 64, 44)
+local IRON = rgb(40, 42, 45)
+local BRICK = rgb(150, 75, 60)
+local SOIL = rgb(86, 60, 42)
+local LEAF_GREENS = { rgb(62, 122, 52), rgb(78, 140, 58), rgb(52, 108, 60), rgb(96, 150, 62) }
+local FLOWERS = { rgb(240, 80, 90), rgb(255, 200, 60), rgb(250, 250, 250), rgb(190, 110, 230), rgb(255, 140, 60) }
+local LAMP_GLOW = rgb(255, 226, 170)
+
+---------------------------------------------------------------------
+-- Part helpers
+---------------------------------------------------------------------
+-- Anchored part. `shape` is optional (Enum.PartType)
 local function part(name, parent, size, cframe, color, material, shape)
 	local p = Instance.new("Part")
 	if shape then
@@ -62,15 +89,42 @@ local function part(name, parent, size, cframe, color, material, shape)
 	return p
 end
 
--- Flat disc (cylinders in Roblox lie along X, so rotate them)
+-- Roblox cylinders lie along X; this stands them up
 local UPRIGHT = CFrame.Angles(0, 0, math.rad(90))
+
+-- Flat disc centered at pos
 local function disc(name, parent, diameter, thickness, pos, color, material)
 	return part(name, parent, Vector3.new(thickness, diameter, diameter),
 		CFrame.new(pos) * UPRIGHT, color, material, Enum.PartType.Cylinder)
 end
 
--- Floating text sign above a part. Sized in studs (scale) so it shrinks with distance
--- like a real object; pixel-sized signs stay huge far away and pile on top of each other.
+-- Vertical cylinder standing on basePos
+local function pillar(name, parent, height, diameter, basePos, color, material)
+	return part(name, parent, Vector3.new(height, diameter, diameter),
+		CFrame.new(basePos + Vector3.new(0, height / 2, 0)) * UPRIGHT, color, material, Enum.PartType.Cylinder)
+end
+
+local function ball(name, parent, diameter, pos, color, material)
+	return part(name, parent, Vector3.one * diameter, CFrame.new(pos), color, material, Enum.PartType.Ball)
+end
+
+local function model(name, parent)
+	local m = Instance.new("Model")
+	m.Name = name
+	m.Parent = parent
+	return m
+end
+
+local function pick(list)
+	return list[rng:NextInteger(1, #list)]
+end
+
+local function onGround(x, z)
+	return Vector3.new(x, GROUND_TOP, z)
+end
+
+-- Floating text above a part. Sized in studs (scale) so it shrinks with distance like a
+-- real object; pixel-sized signs stay huge far away and pile on top of each other.
 local function sign(adornee, text, color, height, studsWide, maxDistance)
 	local width = studsWide or 12
 	local bb = Instance.new("BillboardGui")
@@ -93,41 +147,254 @@ local function sign(adornee, text, color, height, studsWide, maxDistance)
 	return bb
 end
 
-local GRASS = Color3.fromRGB(86, 140, 70)
-local CONCRETE = Color3.fromRGB(190, 190, 185)
-local RUBBER = Color3.fromRGB(45, 45, 50)
-local WOOD = Color3.fromRGB(120, 85, 55)
-local LEAVES = Color3.fromRGB(60, 120, 50)
+-- A physical signboard (title + subtitle) on two posts, facing `facing`.
+-- `lift` = studs from the ground to the bottom of the board.
+local function signBoard(name, parent, basePos, facing, width, height, lift, title, subtitle, color, withPosts)
+	local m = model(name, parent)
+	local look = CFrame.lookAt(basePos, basePos + facing)
+	local boardCF = look * CFrame.new(0, lift + height / 2, 0)
+	local board = part("Board", m, Vector3.new(width, height, 0.6), boardCF, rgb(34, 34, 40))
+	part("Trim", m, Vector3.new(width + 0.6, height + 0.6, 0.4), boardCF * CFrame.new(0, 0, 0.15), color)
+	if withPosts ~= false then
+		for _, dx in { -width / 2 + 1.5, width / 2 - 1.5 } do
+			part("Post", m, Vector3.new(0.8, lift + 0.3, 0.8), look * CFrame.new(dx, lift / 2, 0.25), IRON, Enum.Material.Metal)
+		end
+	end
+
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Front
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 40
+	gui.LightInfluence = 0.3
+	gui.Parent = board
+	local padding = Instance.new("UIPadding")
+	padding.PaddingLeft = UDim.new(0.04, 0)
+	padding.PaddingRight = UDim.new(0.04, 0)
+	padding.PaddingTop = UDim.new(0.08, 0)
+	padding.PaddingBottom = UDim.new(0.08, 0)
+	padding.Parent = gui
+
+	local titleLabel = Instance.new("TextLabel")
+	titleLabel.Size = UDim2.fromScale(1, subtitle and 0.62 or 1)
+	titleLabel.BackgroundTransparency = 1
+	titleLabel.Font = Enum.Font.FredokaOne
+	titleLabel.TextScaled = true
+	titleLabel.TextColor3 = color
+	titleLabel.Text = title
+	titleLabel.Parent = gui
+	if subtitle then
+		local sub = Instance.new("TextLabel")
+		sub.Position = UDim2.fromScale(0, 0.64)
+		sub.Size = UDim2.fromScale(1, 0.36)
+		sub.BackgroundTransparency = 1
+		sub.Font = Enum.Font.FredokaOne
+		sub.TextScaled = true
+		sub.TextColor3 = rgb(235, 235, 235)
+		sub.Text = subtitle
+		sub.Parent = gui
+	end
+	return m
+end
+
+---------------------------------------------------------------------
+-- Scenery helpers
+---------------------------------------------------------------------
+local function tree(pos, scale, parent)
+	local m = model("Tree", parent or Trees)
+	local trunkHeight = 8 * scale
+	pillar("Trunk", m, trunkHeight, 1.4 * scale, pos, WOOD, Enum.Material.Wood)
+	local top = pos + Vector3.new(0, trunkHeight, 0)
+	ball("Canopy", m, 10 * scale, top + Vector3.new(0, 1.5 * scale, 0), pick(LEAF_GREENS), Enum.Material.Grass)
+	for _ = 1, 3 do
+		local a = rng:NextNumber(0, math.pi * 2)
+		local offset = Vector3.new(math.cos(a) * 3 * scale, rng:NextNumber(-1, 2) * scale, math.sin(a) * 3 * scale)
+		ball("Canopy", m, rng:NextNumber(6, 8) * scale, top + offset, pick(LEAF_GREENS), Enum.Material.Grass)
+	end
+	return m
+end
+
+local function bush(pos, scale)
+	local m = model("Bush", Decor)
+	for _ = 1, rng:NextInteger(2, 3) do
+		local d = rng:NextNumber(2.6, 3.8) * scale
+		local offset = Vector3.new(rng:NextNumber(-1.2, 1.2) * scale, d * 0.3, rng:NextNumber(-1.2, 1.2) * scale)
+		local b = ball("Leaves", m, d, pos + offset, pick(LEAF_GREENS), Enum.Material.Grass)
+		b.CanCollide = false
+	end
+end
+
+local function rock(pos, scale)
+	local m = model("Rock", Decor)
+	for _ = 1, 2 do
+		local size = Vector3.new(rng:NextNumber(2, 3.5), rng:NextNumber(1.2, 2.2), rng:NextNumber(2, 3)) * scale
+		local spin = CFrame.Angles(rng:NextNumber(-0.3, 0.3), rng:NextNumber(0, math.pi), rng:NextNumber(-0.3, 0.3))
+		local offset = Vector3.new(rng:NextNumber(-1, 1), size.Y * 0.3, rng:NextNumber(-1, 1)) * scale
+		part("Stone", m, size, CFrame.new(pos + offset) * spin, STONE, Enum.Material.Slate)
+	end
+end
+
+local function flowerBed(pos, radius)
+	local m = model("FlowerBed", Decor)
+	local h = 0.7
+	disc("Edging", m, radius * 2 + 1, h, pos + Vector3.new(0, h / 2, 0), STONE, Enum.Material.Cobblestone)
+	disc("Soil", m, radius * 2, h, pos + Vector3.new(0, h / 2 + 0.05, 0), SOIL, Enum.Material.Ground)
+	local soilTop = pos.Y + h + 0.05
+	for i = 1, math.floor(radius * radius * 1.6) do
+		local a, r = rng:NextNumber(0, math.pi * 2), math.sqrt(rng:NextNumber()) * (radius - 0.6)
+		local spot = Vector3.new(pos.X + math.cos(a) * r, soilTop, pos.Z + math.sin(a) * r)
+		local isLeaf = i % 3 == 0
+		local p = ball(isLeaf and "Leaf" or "Flower", m, isLeaf and rng:NextNumber(1.2, 1.6) or rng:NextNumber(0.7, 1),
+			spot + Vector3.new(0, 0.35, 0), isLeaf and pick(LEAF_GREENS) or pick(FLOWERS),
+			isLeaf and Enum.Material.Grass or Enum.Material.SmoothPlastic)
+		p.CastShadow = false
+		p.CanCollide = false
+	end
+end
+
+-- Park bench at pos, facing `toward`
+local function parkBench(pos, toward)
+	local m = model("ParkBench", Decor)
+	local cf = CFrame.lookAt(onGround(pos.X, pos.Z), onGround(toward.X, toward.Z))
+	part("Seat", m, Vector3.new(6, 0.35, 1.8), cf * CFrame.new(0, 1.9, 0), WOOD, Enum.Material.WoodPlanks)
+	part("Back", m, Vector3.new(6, 1.4, 0.3), cf * CFrame.new(0, 2.9, 0.95) * CFrame.Angles(math.rad(12), 0, 0), WOOD, Enum.Material.WoodPlanks)
+	for _, dx in { -2.5, 2.5 } do
+		part("Leg", m, Vector3.new(0.3, 1.8, 1.6), cf * CFrame.new(dx, 1, 0.1), IRON, Enum.Material.Metal)
+		part("BackLeg", m, Vector3.new(0.3, 1.6, 0.3), cf * CFrame.new(dx, 2.6, 0.95), IRON, Enum.Material.Metal)
+	end
+end
+
+local function trashCan(pos)
+	local m = model("TrashCan", Decor)
+	pillar("Can", m, 2.6, 1.7, onGround(pos.X, pos.Z), rgb(46, 92, 60), Enum.Material.Metal)
+	pillar("Lid", m, 0.3, 1.9, onGround(pos.X, pos.Z) + Vector3.new(0, 2.6, 0), IRON, Enum.Material.Metal)
+end
+
+local function lamp(pos)
+	local m = model("Lamp", Decor)
+	local base = onGround(pos.X, pos.Z)
+	pillar("Base", m, 0.8, 1.2, base, IRON, Enum.Material.Metal)
+	pillar("Post", m, 10, 0.45, base, IRON, Enum.Material.Metal)
+	local bulb = ball("Bulb", m, 1.5, base + Vector3.new(0, 10.7, 0), LAMP_GLOW, Enum.Material.Neon)
+	part("Cap", m, Vector3.new(1.8, 0.3, 1.8), CFrame.new(base + Vector3.new(0, 11.55, 0)), IRON, Enum.Material.Metal)
+	local light = Instance.new("PointLight")
+	light.Color = LAMP_GLOW
+	light.Range = 18
+	light.Brightness = 1.2
+	light.Shadows = false
+	light.Parent = bulb
+end
+
+-- Low border around a rectangular floor
+local function border(name, parent, center, sizeX, sizeZ, color, width, height, material)
+	for _, s in { -1, 1 } do
+		part(name, parent, Vector3.new(sizeX, height, width),
+			CFrame.new(center.X, GROUND_TOP + height / 2, center.Z + s * (sizeZ / 2 - width / 2)), color, material)
+		part(name, parent, Vector3.new(width, height, sizeZ),
+			CFrame.new(center.X + s * (sizeX / 2 - width / 2), GROUND_TOP + height / 2, center.Z), color, material)
+	end
+end
+
+---------------------------------------------------------------------
+-- Lighting: warm afternoon, light haze so the far trees fade out
+---------------------------------------------------------------------
+local function effect(className)
+	local e = Lighting:FindFirstChildOfClass(className) or Instance.new(className)
+	e.Parent = Lighting
+	return e
+end
+Lighting.ClockTime = 14.5
+Lighting.GeographicLatitude = 30
+Lighting.Brightness = 2.5
+Lighting.Ambient = rgb(70, 70, 80)
+Lighting.OutdoorAmbient = rgb(135, 135, 145)
+Lighting.EnvironmentDiffuseScale = 1
+Lighting.EnvironmentSpecularScale = 0.5
+Lighting.GlobalShadows = true
+pcall(function()
+	Lighting.Technology = Enum.Technology.Future
+end)
+local atmosphere = effect("Atmosphere")
+atmosphere.Density = 0.3
+atmosphere.Offset = 0.2
+atmosphere.Color = rgb(200, 222, 238)
+atmosphere.Decay = rgb(110, 125, 140)
+atmosphere.Glare = 0.25
+atmosphere.Haze = 1.2
+local bloom = effect("BloomEffect")
+bloom.Intensity = 0.35
+bloom.Size = 24
+bloom.Threshold = 1.6
+local grade = effect("ColorCorrectionEffect")
+grade.Saturation = 0.12
+grade.Contrast = 0.06
+grade.Brightness = 0.01
+grade.TintColor = rgb(255, 252, 245)
+local rays = effect("SunRaysEffect")
+rays.Intensity = 0.04
+rays.Spread = 0.6
+local clouds = workspace.Terrain:FindFirstChildOfClass("Clouds") or Instance.new("Clouds")
+clouds.Cover = 0.45
+clouds.Density = 0.6
+clouds.Parent = workspace.Terrain
 
 ---------------------------------------------------------------------
 -- Ground, plaza and paths (park is 240 x 240 studs, centered at 0,0)
 ---------------------------------------------------------------------
 part("Grass", Ground, Vector3.new(240, 1, 240), CFrame.new(0, GROUND_TOP - 0.5, 0), GRASS, Enum.Material.Grass)
-disc("Plaza", Paths, 60, 0.2, Vector3.new(0, GROUND_TOP + 0.1, 0), CONCRETE, Enum.Material.Concrete)
+-- Land outside the fence so the park doesn't float in a grey void
+part("OuterGrass", Ground, Vector3.new(1200, 1, 1200), CFrame.new(0, GROUND_TOP - 0.7, 0), GRASS_OUTER, Enum.Material.Grass)
 
-local y = GROUND_TOP + 0.1
-part("PathSouth", Paths, Vector3.new(14, 0.2, 90), CFrame.new(0, y, 75), CONCRETE, Enum.Material.Concrete)
-part("PathNorth", Paths, Vector3.new(14, 0.2, 90), CFrame.new(0, y, -75), CONCRETE, Enum.Material.Concrete)
+-- Layers sit 0.05 apart so they don't flicker: paths < plaza brick < plaza paving
+local PATH_Y = GROUND_TOP + 0.05
+disc("PlazaBrick", Paths, 60, 0.2, Vector3.new(0, GROUND_TOP + 0.1, 0), PLAZA_BRICK, Enum.Material.Brick)
+disc("PlazaPaving", Paths, 50, 0.2, Vector3.new(0, GROUND_TOP + 0.15, 0), PAVING, Enum.Material.Pavement)
 
--- Straight path from the plaza's edge to a zone (it runs under the zone's floor)
+local function path(name, width, from, to)
+	local a, b = Vector3.new(from.X, PATH_Y, from.Z), Vector3.new(to.X, PATH_Y, to.Z)
+	return part(name, Paths, Vector3.new(width, 0.2, (b - a).Magnitude),
+		CFrame.lookAt((a + b) / 2, b), PAVING, Enum.Material.Pavement)
+end
+
+path("PathSouth", 14, Vector3.new(0, 0, 28), Vector3.new(0, 0, 120))
+path("PathNorth", 14, Vector3.new(0, 0, -28), Vector3.new(0, 0, -120))
+local road = path("Road", 14, Vector3.new(0, 0, -120), Vector3.new(0, 0, -300))
+road.Position -= Vector3.new(0, 0.2, 0) -- outside the fence the land is 0.2 lower
+
+-- Path from the plaza's edge to a zone (it runs under the zone's floor), with a lamp halfway
 local PLAZA_RADIUS = 30
 local function pathTo(name, target)
 	local flat = Vector3.new(target.X, 0, target.Z)
-	local start = flat.Unit * (PLAZA_RADIUS - 1)
-	local length = (flat - start).Magnitude
-	local mid = (start + flat) / 2
-	part(name, Paths, Vector3.new(10, 0.2, length),
-		CFrame.lookAt(Vector3.new(mid.X, y, mid.Z), Vector3.new(flat.X, y, flat.Z)), CONCRETE, Enum.Material.Concrete)
+	local start = flat.Unit * (PLAZA_RADIUS - 2)
+	path(name, 10, start, flat)
+	local mid = start:Lerp(flat, 0.45)
+	local side = flat.Unit:Cross(Vector3.yAxis)
+	lamp(mid + side * 6.5)
 end
 
 ---------------------------------------------------------------------
--- Spawn (south end). Reuses the existing SpawnLocation if there is one.
+-- Spawn (south end). Invisible: players appear on the path facing the plaza.
 ---------------------------------------------------------------------
 local spawn = workspace:FindFirstChildOfClass("SpawnLocation") or Instance.new("SpawnLocation")
 spawn.Anchored = true
 spawn.Size = Vector3.new(12, 1, 12)
 spawn.CFrame = CFrame.new(0, GROUND_TOP + 0.5, 100)
+spawn.Transparency = 1
+spawn.CanCollide = false
+spawn.Neutral = true
+for _, child in spawn:GetChildren() do
+	if child:IsA("Decal") then
+		child:Destroy()
+	end
+end
 spawn.Parent = workspace
+
+-- Welcome sign over the south path: the first thing a new player sees
+local GOLD = rgb(255, 196, 0)
+for _, x in { -11.25, 11.25 } do
+	part("WelcomePillar", Decor, Vector3.new(2.5, 17, 2.5), CFrame.new(x, GROUND_TOP + 8.5, 86), BRICK, Enum.Material.Brick)
+	part("WelcomePillarCap", Decor, Vector3.new(3.2, 0.8, 3.2), CFrame.new(x, GROUND_TOP + 17.4, 86), STONE, Enum.Material.Slate)
+end
+signBoard("WelcomeSign", Decor, onGround(0, 86), Vector3.new(0, 0, 1), 20, 4.5, 12, "💪 Public Park", "Lift. Challenge rivals. Get strong.", GOLD, false)
 
 ---------------------------------------------------------------------
 -- NPCs: plain R15 rigs built from a Config look (greybox; real characters come in the
@@ -177,29 +444,29 @@ local RIVAL_RINGS = {
 }
 
 ---------------------------------------------------------------------
--- Equipment zones: 4 stations in a row plus a coach. Each station is a Model tagged "Lift"
--- with an Equipment attribute; LiftServer does the rest.
+-- Equipment zones: 4 stations in a row, a coach, and a signboard at the back.
+-- Each station is a Model tagged "Lift" with an Equipment attribute; LiftServer does the rest.
 ---------------------------------------------------------------------
 local STATION_Z = { -18, -6, 6, 18 }
 local TIER_COLOR = {
-	Dumbbells = Color3.fromRGB(200, 200, 205),
-	Bench = Color3.fromRGB(255, 196, 0),
-	TireFlip = Color3.fromRGB(255, 130, 40),
+	Dumbbells = rgb(120, 200, 255),
+	Bench = rgb(255, 196, 0),
+	TireFlip = rgb(255, 130, 40),
 }
-local METAL = Color3.fromRGB(90, 90, 95)
-local BLACK = Color3.fromRGB(30, 30, 32)
+local METAL = rgb(90, 90, 95)
+local BLACK = rgb(30, 30, 32)
 
 local function newStation(kind, i)
-	local model = Instance.new("Model")
-	model.Name = kind .. i
-	model:SetAttribute("Equipment", kind)
-	CollectionService:AddTag(model, "Lift")
-	return model
+	local m = Instance.new("Model")
+	m.Name = kind .. i
+	m:SetAttribute("Equipment", kind)
+	CollectionService:AddTag(m, "Lift")
+	return m
 end
 
 -- Invisible spot the player is locked to while lifting
-local function stand(model, pos)
-	local p = part("Stand", model, Vector3.new(2, 0.2, 2), CFrame.new(pos), BLACK)
+local function stand(m, pos)
+	local p = part("Stand", m, Vector3.new(2, 0.2, 2), CFrame.new(pos), BLACK)
 	p.Transparency = 1
 	p.CanCollide = false
 	p.CanQuery = false
@@ -208,25 +475,25 @@ end
 
 local builders = {}
 
-function builders.Dumbbells(model, x, z)
-	local mat = part("Mat", model, Vector3.new(5, 0.2, 5), CFrame.new(x, GROUND_TOP + 0.4, z), RUBBER, Enum.Material.Rubber)
-	model.PrimaryPart = mat
-	part("Rack", model, Vector3.new(1, 2, 3), CFrame.new(x - 2, GROUND_TOP + 1.4, z), METAL, Enum.Material.Metal)
+function builders.Dumbbells(m, x, z)
+	local mat = part("Mat", m, Vector3.new(5, 0.2, 5), CFrame.new(x, GROUND_TOP + 0.4, z), RUBBER, Enum.Material.Rubber)
+	m.PrimaryPart = mat
+	part("Rack", m, Vector3.new(1, 2, 3), CFrame.new(x - 2, GROUND_TOP + 1.4, z), METAL, Enum.Material.Metal)
 	for _, dz in { -0.8, 0.8 } do
 		local y = GROUND_TOP + 2.8
-		part("Handle", model, Vector3.new(2, 0.3, 0.3), CFrame.new(x - 2, y, z + dz), METAL, Enum.Material.Metal, Enum.PartType.Cylinder)
+		part("Handle", m, Vector3.new(2, 0.3, 0.3), CFrame.new(x - 2, y, z + dz), METAL, Enum.Material.Metal, Enum.PartType.Cylinder)
 		for _, dx in { -0.9, 0.9 } do
-			part("Weight", model, Vector3.new(0.5, 1, 1), CFrame.new(x - 2 + dx, y, z + dz), BLACK, nil, Enum.PartType.Cylinder)
+			part("Weight", m, Vector3.new(0.5, 1, 1), CFrame.new(x - 2 + dx, y, z + dz), BLACK, nil, Enum.PartType.Cylinder)
 		end
 	end
-	stand(model, Vector3.new(x + 0.5, GROUND_TOP + 0.5, z))
+	stand(m, Vector3.new(x + 0.5, GROUND_TOP + 0.5, z))
 end
 
-function builders.TireFlip(model, x, z)
-	local tire = disc("Tire", model, 7, 1.6, Vector3.new(x + 1, GROUND_TOP + 1.1, z), BLACK, Enum.Material.Rubber)
-	model.PrimaryPart = tire
-	disc("TireHole", model, 3.5, 1.7, Vector3.new(x + 1, GROUND_TOP + 1.1, z), Color3.fromRGB(55, 55, 58), Enum.Material.Rubber)
-	stand(model, Vector3.new(x - 4, GROUND_TOP + 0.5, z))
+function builders.TireFlip(m, x, z)
+	local tire = disc("Tire", m, 7, 1.6, Vector3.new(x + 1, GROUND_TOP + 1.1, z), BLACK, Enum.Material.Rubber)
+	m.PrimaryPart = tire
+	disc("TireHole", m, 3.5, 1.7, Vector3.new(x + 1, GROUND_TOP + 1.1, z), rgb(55, 55, 58), Enum.Material.Rubber)
+	stand(m, Vector3.new(x - 4, GROUND_TOP + 0.5, z))
 end
 
 -- Benches are clones of ServerStorage.BenchTemplate (the original bench model; the first
@@ -242,7 +509,7 @@ elseif original then
 	original:Destroy() -- template already exists; drop the stray copy
 end
 
-function builders.Bench(model, x, z)
+function builders.Bench(m, x, z)
 	if not benchTemplate then
 		warn("No ServerStorage.BenchTemplate; bench station left empty")
 		return
@@ -255,49 +522,73 @@ function builders.Bench(model, x, z)
 	bench.Name = "BenchModel"
 	local target = Vector3.new(x, GROUND_TOP + 0.3 + boxSize.Y / 2, z) + pivotOffset
 	bench:PivotTo(CFrame.new(target) * turn * pivot.Rotation)
-	bench.Parent = model
-	model.PrimaryPart = bench.PrimaryPart -- the seat; the player sits on top of it
+	bench.Parent = m
+	m.PrimaryPart = bench.PrimaryPart -- the seat; the player sits on top of it
 end
 
 for _, kind in Config.EQUIPMENT_ORDER do
 	local equipment = Config.EQUIPMENT[kind]
 	local zone = EQUIPMENT_ZONES[kind]
 	local cx, cz = zone.center.X, zone.center.Z
+	local color = TIER_COLOR[kind]
 
-	local floor = part(kind .. "Floor", Ground, Vector3.new(30, 0.3, 48),
-		CFrame.new(cx, GROUND_TOP + 0.15, cz), RUBBER, Enum.Material.Rubber)
-	local label = `{zone.title}\n{equipment.name} · +{equipment.strengthPerRep} 💪 per rep`
+	part(kind .. "Floor", Ground, Vector3.new(30, 0.3, 48), CFrame.new(cx, GROUND_TOP + 0.15, cz), RUBBER, Enum.Material.Rubber)
+	border(kind .. "Trim", Ground, zone.center, 30, 48, color, 0.8, 0.36)
+
+	local subtitle = `+{equipment.strengthPerRep} 💪 per rep`
 	if equipment.requires > 0 then
-		label ..= ` · needs {equipment.requires}`
+		subtitle ..= ` · needs 💪{equipment.requires}`
 	end
-	sign(floor, label, TIER_COLOR[kind], 14, 18, 200)
+	signBoard(kind .. "Sign", Decor, onGround(cx - 14.5, cz), Vector3.xAxis, 22, 5.5, 5, zone.title, subtitle, color)
 	pathTo("PathTo" .. kind, zone.center)
 
 	for i, dz in STATION_Z do
-		local model = newStation(kind, i)
-		builders[kind](model, cx, cz + dz)
-		model.Parent = LiftStations
+		local m = newStation(kind, i)
+		builders[kind](m, cx, cz + dz)
+		m.Parent = LiftStations
 	end
 
 	-- Coach at the plaza-side corner, facing the plaza
 	local coach = equipment.coach
 	local feet = Vector3.new(cx + 12, GROUND_TOP + 0.3, cz + (cz >= 0 and -20 or 20))
 	local rig, height = npc(coach.name, coach.look, feet, Vector3.zero)
-	sign(rig.HumanoidRootPart, `{coach.name}\n"{coach.tip}"`, TIER_COLOR[kind], height / 2 + 2, 12, 60)
+	sign(rig.HumanoidRootPart, `{coach.name}\n"{coach.tip}"`, color, height / 2 + 2, 12, 60)
 end
 
 ---------------------------------------------------------------------
--- Lift-off rings: three rivals each (Config.RIVALS in order). A rival stands on their pad
--- facing west; the challenger is placed 7 studs west of the pad (LiftOffServer).
+-- Lift-off rings: a roped boxing ring (open on the plaza side) with three rivals each
+-- (Config.RIVALS in order). A rival stands on their pad facing west; the challenger is
+-- placed 7 studs west of the pad (LiftOffServer).
 ---------------------------------------------------------------------
 local RING_Z = { 13, 0, -13 }
-local EASY, HARD = Color3.fromRGB(80, 200, 90), Color3.fromRGB(230, 50, 50)
+local EASY, HARD = rgb(80, 200, 90), rgb(230, 50, 50)
+local CANVAS = rgb(92, 122, 178)
+local ROPE_RED = rgb(210, 45, 45)
+local RING_SIZE_X, RING_SIZE_Z = 30, 44
 
 for r, ring in RIVAL_RINGS do
 	local cx, cz = ring.center.X, ring.center.Z
-	local floor = part("Ring" .. r .. "Floor", Ground, Vector3.new(30, 0.3, 44),
-		CFrame.new(cx, GROUND_TOP + 0.15, cz), CONCRETE, Enum.Material.Concrete)
-	sign(floor, "🥊 " .. ring.title, Color3.fromRGB(255, 90, 90), 16, 16, 200)
+	part("Ring" .. r .. "Floor", Ground, Vector3.new(RING_SIZE_X, 0.3, RING_SIZE_Z),
+		CFrame.new(cx, GROUND_TOP + 0.15, cz), CANVAS, Enum.Material.Fabric)
+	border("Ring" .. r .. "Apron", Ground, ring.center, RING_SIZE_X, RING_SIZE_Z, rgb(40, 40, 52), 1, 0.36)
+
+	local ropes = model("Ring" .. r .. "Ropes", Decor)
+	local hx, hz = RING_SIZE_X / 2 - 0.6, RING_SIZE_Z / 2 - 0.6
+	for i, corner in { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } } do
+		local base = onGround(cx + corner[1] * hx, cz + corner[2] * hz)
+		pillar("CornerPost", ropes, 6, 1.2, base, i % 2 == 0 and rgb(40, 90, 200) or ROPE_RED, Enum.Material.SmoothPlastic)
+		pillar("CornerCap", ropes, 0.5, 1.5, base + Vector3.new(0, 6, 0), rgb(240, 240, 240), Enum.Material.SmoothPlastic)
+	end
+	for _, h in { 2.2, 3.6, 5 } do
+		local y = GROUND_TOP + h
+		for _, s in { -1, 1 } do -- north and south sides
+			part("Rope", ropes, Vector3.new(hx * 2, 0.35, 0.35), CFrame.new(cx, y, cz + s * hz), ROPE_RED)
+		end
+		part("Rope", ropes, Vector3.new(0.35, 0.35, hz * 2), CFrame.new(cx + hx, y, cz), ROPE_RED) -- east side
+	end
+
+	signBoard("Ring" .. r .. "Sign", Decor, onGround(cx + 17, cz), -Vector3.xAxis, 24, 5, 10.5,
+		"🥊 " .. ring.title, "Beat rivals · win 💵 Cash", rgb(255, 110, 110))
 	pathTo("PathToRing" .. r, ring.center)
 end
 
@@ -322,65 +613,154 @@ end
 ---------------------------------------------------------------------
 -- Gate to the Strip Mall Gym (north), locked for now
 ---------------------------------------------------------------------
-local BRICK = Color3.fromRGB(150, 75, 60)
-part("PillarLeft", Gate, Vector3.new(3, 14, 3), CFrame.new(-11, GROUND_TOP + 7, -120), BRICK, Enum.Material.Brick)
-part("PillarRight", Gate, Vector3.new(3, 14, 3), CFrame.new(11, GROUND_TOP + 7, -120), BRICK, Enum.Material.Brick)
-local barrier = part("GateBarrier", Gate, Vector3.new(19, 12, 1),
-	CFrame.new(0, GROUND_TOP + 6, -120), Color3.fromRGB(255, 50, 50), Enum.Material.ForceField)
+for _, x in { -11, 11 } do
+	part("Pillar", Gate, Vector3.new(3, 16, 3), CFrame.new(x, GROUND_TOP + 8, -120), BRICK, Enum.Material.Brick)
+	part("PillarCap", Gate, Vector3.new(3.8, 0.8, 3.8), CFrame.new(x, GROUND_TOP + 16.4, -120), STONE, Enum.Material.Slate)
+end
+part("Arch", Gate, Vector3.new(22, 2, 2.4), CFrame.new(0, GROUND_TOP + 15, -120), BRICK, Enum.Material.Brick)
+local barrier = part("GateBarrier", Gate, Vector3.new(19, 13.5, 1),
+	CFrame.new(0, GROUND_TOP + 6.75, -120), rgb(255, 50, 50), Enum.Material.ForceField)
 barrier:SetAttribute("UnlocksGym", "StripMall")
 barrier:SetAttribute("Cost", 2000)
-sign(barrier, "🔒 Strip Mall Gym\n$2,000", Color3.fromRGB(255, 255, 255), 10, 16, 200)
+sign(barrier, "🔒 Strip Mall Gym\n$2,000", rgb(255, 255, 255), 10, 16, 200)
 
 ---------------------------------------------------------------------
--- Fence around the park (gap in the north for the gate)
+-- Fence: posts and rails (gap in the north for the gate), plus tall invisible walls
+-- because a 5-stud fence is jumpable (a jump reaches ~7)
 ---------------------------------------------------------------------
-local fy = GROUND_TOP + 2.5
-part("FenceSouth", Fence, Vector3.new(240, 5, 1), CFrame.new(0, fy, 120), WOOD, Enum.Material.WoodPlanks)
-part("FenceEast", Fence, Vector3.new(1, 5, 240), CFrame.new(120, fy, 0), WOOD, Enum.Material.WoodPlanks)
-part("FenceWest", Fence, Vector3.new(1, 5, 240), CFrame.new(-120, fy, 0), WOOD, Enum.Material.WoodPlanks)
-part("FenceNorthLeft", Fence, Vector3.new(107.5, 5, 1), CFrame.new(-66.25, fy, -120), WOOD, Enum.Material.WoodPlanks)
-part("FenceNorthRight", Fence, Vector3.new(107.5, 5, 1), CFrame.new(66.25, fy, -120), WOOD, Enum.Material.WoodPlanks)
-
--- The fence is jumpable (5 studs; a jump reaches ~7), so each segment gets a tall invisible wall
 local WALL_HEIGHT = 60
-for _, fence in Fence:GetChildren() do
-	local wall = part(fence.Name .. "Wall", Fence, Vector3.new(fence.Size.X, WALL_HEIGHT, fence.Size.Z),
-		CFrame.new(fence.Position.X, GROUND_TOP + WALL_HEIGHT / 2, fence.Position.Z), WOOD)
+local function fenceRun(name, a, b)
+	local m = model(name, Fence)
+	local length = (b - a).Magnitude
+	local dir = (b - a).Unit
+	local mid = (a + b) / 2
+	local look = CFrame.lookAt(onGround(mid.X, mid.Z), onGround(b.X, b.Z))
+	for _, h in { 1.6, 3.6 } do
+		part("Rail", m, Vector3.new(0.35, 0.6, length), look * CFrame.new(0, h, 0), WOOD, Enum.Material.WoodPlanks)
+	end
+	local posts = math.max(1, math.round(length / 8))
+	for i = 0, posts do
+		local p = a + dir * (length * i / posts)
+		part("Post", m, Vector3.new(0.9, 5, 0.9), CFrame.new(p.X, GROUND_TOP + 2.5, p.Z), DARK_WOOD, Enum.Material.Wood)
+		part("PostCap", m, Vector3.new(1.2, 0.3, 1.2), CFrame.new(p.X, GROUND_TOP + 5.15, p.Z), DARK_WOOD, Enum.Material.Wood)
+	end
+	local wall = part("Wall", m, Vector3.new(1, WALL_HEIGHT, length), look * CFrame.new(0, WALL_HEIGHT / 2, 0), WOOD)
 	wall.Transparency = 1
 	wall.CanQuery = false
 	wall.CanTouch = false
 end
+fenceRun("FenceSouth", Vector3.new(-120, 0, 120), Vector3.new(120, 0, 120))
+fenceRun("FenceEast", Vector3.new(120, 0, -120), Vector3.new(120, 0, 120))
+fenceRun("FenceWest", Vector3.new(-120, 0, -120), Vector3.new(-120, 0, 120))
+fenceRun("FenceNorthLeft", Vector3.new(-120, 0, -120), Vector3.new(-12.5, 0, -120))
+fenceRun("FenceNorthRight", Vector3.new(12.5, 0, -120), Vector3.new(120, 0, -120))
 
 ---------------------------------------------------------------------
--- Decor: fountain, trees, park benches, leaderboard board
+-- Plaza: fountain, benches, lamps and flower beds in the gaps between the paths
 ---------------------------------------------------------------------
-disc("FountainBase", Decor, 16, 2, Vector3.new(0, GROUND_TOP + 1, 0), CONCRETE, Enum.Material.Concrete)
-local water = disc("FountainWater", Decor, 14, 0.2, Vector3.new(0, GROUND_TOP + 2.05, 0),
-	Color3.fromRGB(70, 140, 220), Enum.Material.Glass)
-water.Transparency = 0.3
-part("FountainSpout", Decor, Vector3.new(6, 2, 2), CFrame.new(0, GROUND_TOP + 4, 0) * UPRIGHT,
-	CONCRETE, Enum.Material.Concrete, Enum.PartType.Cylinder)
+local fountain = model("Fountain", Decor)
+local basinTop = GROUND_TOP + 1.6
+pillar("Basin", fountain, 1.4, 18, onGround(0, 0) + Vector3.new(0, 0.2, 0), CONCRETE, Enum.Material.Concrete)
+for i = 1, 28 do
+	local a = i / 28 * math.pi * 2
+	local pos = Vector3.new(math.cos(a) * 8.6, basinTop + 0.45, math.sin(a) * 8.6)
+	local tangent = Vector3.new(-math.sin(a), 0, math.cos(a))
+	part("Rim", fountain, Vector3.new(1, 0.9, 2.1), CFrame.lookAt(pos, pos + tangent), CONCRETE, Enum.Material.Concrete)
+end
+local WATER = rgb(70, 150, 220)
+local pool = disc("Water", fountain, 16.4, 0.2, Vector3.new(0, basinTop + 0.15, 0), WATER, Enum.Material.Glass)
+pool.Transparency = 0.25
+pillar("Pedestal", fountain, 3.5, 2.5, Vector3.new(0, basinTop, 0), CONCRETE, Enum.Material.Concrete)
+pillar("Bowl", fountain, 0.7, 7, Vector3.new(0, basinTop + 3.5, 0), CONCRETE, Enum.Material.Concrete)
+local bowlWater = disc("BowlWater", fountain, 6.2, 0.2, Vector3.new(0, basinTop + 4.25, 0), WATER, Enum.Material.Glass)
+bowlWater.Transparency = 0.25
+pillar("Spout", fountain, 1.6, 1, Vector3.new(0, basinTop + 4.2, 0), CONCRETE, Enum.Material.Concrete)
+local nozzle = part("Nozzle", fountain, Vector3.one * 0.2, CFrame.new(0, basinTop + 5.9, 0), WATER)
+nozzle.Transparency = 1
+nozzle.CanCollide = false
+nozzle.CanQuery = false
+local spray = Instance.new("ParticleEmitter")
+spray.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+spray.Color = ColorSequence.new(rgb(200, 235, 255))
+spray.LightEmission = 0.4
+spray.Size = NumberSequence.new(0.5, 0.15)
+spray.Transparency = NumberSequence.new(0.2, 1)
+spray.Lifetime = NumberRange.new(0.8, 1.2)
+spray.Rate = 80
+spray.Speed = NumberRange.new(10, 14)
+spray.SpreadAngle = Vector2.new(12, 12)
+spray.Acceleration = Vector3.new(0, -28, 0)
+spray.Parent = nozzle
 
--- Kept clear of the six zones
-local trees = {
+-- Angles (degrees, atan2(z, x)) halfway between the 8 paths leaving the plaza
+local GAPS = { 20.6, 65.6, 114.4, 159.4, 200.6, 245.6, 294.4, 339.4 }
+for i, deg in GAPS do
+	local a = math.rad(deg)
+	local dir = Vector3.new(math.cos(a), 0, math.sin(a))
+	parkBench(dir * 26, Vector3.zero)
+	if i % 2 == 0 then
+		trashCan(dir * 26 + dir:Cross(Vector3.yAxis) * 4.6)
+	end
+	lamp(dir * 31.5)
+	flowerBed(onGround(dir.X * 41, dir.Z * 41), 4.5)
+	-- A shade tree on each lawn, with bushes at its feet
+	local lawn = dir * (i % 2 == 0 and 60 or 56)
+	tree(onGround(lawn.X, lawn.Z), rng:NextNumber(1.05, 1.3))
+	bush(onGround(lawn.X + 5, lawn.Z + 3), 1)
+	bush(onGround(lawn.X - 4, lawn.Z - 4), 0.9)
+end
+
+-- Lamps and benches along the main north-south path
+for _, z in { 45, 70, 95, -45, -70, -95 } do
+	lamp(Vector3.new(-8.5, 0, z))
+	lamp(Vector3.new(8.5, 0, z))
+end
+for _, z in { 57, 80 } do
+	parkBench(Vector3.new(-11.5, 0, z), Vector3.new(0, 0, z))
+	parkBench(Vector3.new(11.5, 0, z), Vector3.new(0, 0, z))
+end
+
+---------------------------------------------------------------------
+-- Trees, bushes and rocks around the edge (kept clear of the six zones)
+---------------------------------------------------------------------
+local edgeTrees = {
 	{ -105, -105 }, { 105, -105 }, { -105, 105 }, { 105, 105 },
 	{ -40, 105 }, { 40, 105 }, { -40, -105 }, { 40, -105 },
+	{ -75, 108 }, { 75, 108 }, { -75, -108 }, { 75, -108 },
 	{ -108, 35 }, { 108, 35 }, { -108, -35 }, { 108, -35 },
+	{ -111, 0 }, { 111, 0 },
 }
-for i, pos in trees do
+for _, pos in edgeTrees do
 	local x, z = pos[1], pos[2]
-	part("TreeTrunk" .. i, Decor, Vector3.new(10, 2.5, 2.5), CFrame.new(x, GROUND_TOP + 5, z) * UPRIGHT,
-		WOOD, Enum.Material.Wood, Enum.PartType.Cylinder)
-	part("TreeLeaves" .. i, Decor, Vector3.new(12, 12, 12), CFrame.new(x, GROUND_TOP + 12, z),
-		LEAVES, Enum.Material.Grass, Enum.PartType.Ball)
+	tree(onGround(x, z), rng:NextNumber(0.95, 1.35))
+	bush(onGround(x + rng:NextNumber(-5, 5), z + rng:NextNumber(-5, 5)), 1)
+end
+for _, pos in { { -30, 108 }, { 57, 110 }, { 28, -110 }, { -58, -110 }, { 100, 30 }, { -100, -36 } } do
+	rock(onGround(pos[1], pos[2]), rng:NextNumber(0.9, 1.4))
 end
 
-for i, x in { -14, 14 } do
-	part("ParkBenchSeat" .. i, Decor, Vector3.new(3, 1, 8), CFrame.new(x, GROUND_TOP + 1.5, 65), WOOD, Enum.Material.WoodPlanks)
+---------------------------------------------------------------------
+-- Forest outside the fence (leaves the road north of the gate clear)
+---------------------------------------------------------------------
+local planted = 0
+while planted < 170 do
+	local x, z = rng:NextNumber(-260, 260), rng:NextNumber(-260, 260)
+	local insidePark = math.abs(x) < 128 and math.abs(z) < 128
+	local onRoad = math.abs(x) < 20 and z < 0
+	if not insidePark and not onRoad then
+		tree(Vector3.new(x, GROUND_TOP - 0.2, z), rng:NextNumber(1.1, 1.8), Surroundings)
+		planted += 1
+	end
 end
 
-local board = part("LeaderboardBoard", Decor, Vector3.new(14, 9, 1),
-	CFrame.new(25, GROUND_TOP + 5, 85), Color3.fromRGB(30, 30, 35))
+---------------------------------------------------------------------
+-- Leaderboard (placeholder) near spawn
+---------------------------------------------------------------------
+local board = part("LeaderboardBoard", Decor, Vector3.new(14, 8, 0.8), CFrame.new(25, GROUND_TOP + 7, 85), rgb(30, 30, 35))
+part("LeaderboardTrim", Decor, Vector3.new(14.6, 8.6, 0.5), CFrame.new(25, GROUND_TOP + 7, 84.8), GOLD)
+for _, dx in { -6, 6 } do
+	part("LeaderboardPost", Decor, Vector3.new(0.8, 3.2, 0.8), CFrame.new(25 + dx, GROUND_TOP + 1.5, 84.8), IRON, Enum.Material.Metal)
+end
 local surface = Instance.new("SurfaceGui")
 surface.Face = Enum.NormalId.Back -- faces the spawn (+Z)
 surface.Parent = board
@@ -390,7 +770,7 @@ title.BackgroundTransparency = 1
 title.Font = Enum.Font.FredokaOne
 title.Text = "🏆 Top Lifters\n(coming soon)"
 title.TextScaled = true
-title.TextColor3 = Color3.fromRGB(255, 196, 0)
+title.TextColor3 = GOLD
 title.Parent = surface
 
 if recording then
