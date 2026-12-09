@@ -153,7 +153,11 @@ local function signBoard(name, parent, basePos, facing, width, height, lift, tit
 	local look = CFrame.lookAt(basePos, basePos + facing)
 	local boardCF = look * CFrame.new(0, lift + height / 2, 0)
 	local board = part("Board", m, Vector3.new(width, height, 0.6), boardCF, rgb(34, 34, 40))
-	part("Trim", m, Vector3.new(width + 0.6, height + 0.6, 0.4), boardCF * CFrame.new(0, 0, 0.15), color)
+	-- Colored frame around the edge (a frame, not a backing slab, so the back looks finished too)
+	for _, s in { -1, 1 } do
+		part("Trim", m, Vector3.new(width + 0.6, 0.3, 0.8), boardCF * CFrame.new(0, s * (height / 2 + 0.15), 0), color)
+		part("Trim", m, Vector3.new(0.3, height + 0.6, 0.8), boardCF * CFrame.new(s * (width / 2 + 0.15), 0, 0), color)
+	end
 	if withPosts ~= false then
 		for _, dx in { -width / 2 + 1.5, width / 2 - 1.5 } do
 			part("Post", m, Vector3.new(0.8, lift + 0.3, 0.8), look * CFrame.new(dx, lift / 2, 0.25), IRON, Enum.Material.Metal)
