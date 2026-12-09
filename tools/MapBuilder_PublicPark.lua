@@ -196,9 +196,97 @@ local function signBoard(name, parent, basePos, facing, width, height, lift, tit
 end
 
 ---------------------------------------------------------------------
+-- Creator Store assets (kept in the place file under ServerStorage.Assets; credits are in its
+-- "Credits" attribute). If they're missing, the helpers below fall back to plain parts.
+--   Trees/Bushes: Yasu's Stylized Tree Pack (mvyasu, asset 79689531752352)
+--   Rocks:        Stylized Rock Pack (robtheidiot, asset 13433995306)
+--   Props:        Lakeside Park Props - Free Sampler (EstaTiK, asset 130595135180135)
+---------------------------------------------------------------------
+local Assets = ServerStorage:FindFirstChild("Assets")
+local function assetList(folderName, names)
+	local f = Assets and Assets:FindFirstChild(folderName)
+	if not f then
+		return nil
+	end
+	local list = {}
+	for _, name in names or {} do
+		table.insert(list, f:FindFirstChild(name))
+	end
+	if not names then
+		list = f:GetChildren()
+	end
+	return #list > 0 and list or nil
+end
+local function assetProp(name)
+	local f = Assets and Assets:FindFirstChild("Props")
+	return f and f:FindFirstChild(name)
+end
+-- Broad, round trees for the lawns; every tree but the giant Tree_20 for the forest
+local PARK_TREES = assetList("Trees", { "Tree_01", "Tree_02", "Tree_03", "Tree_04", "Tree_05", "Tree_06", "Tree_09", "Tree_13", "Tree_17", "Tree_18" })
+local FOREST_TREES = assetList("Trees")
+local BUSHES = assetList("Bushes")
+local ROCKS = assetList("Rocks")
+-- The leaf textures are colorless; MeshPart.Color tints them
+-- (the leaf texture is yellow-green, so a blue-leaning tint lands on a fresh green)
+local CANOPY_TINTS = { rgb(80, 175, 115), rgb(70, 160, 100), rgb(95, 185, 120), rgb(65, 150, 95) }
+
+-- Clone `src`, scale it to `height` studs, turn it `yaw` radians and stand it on `pos`.
+-- `anchorName` (optional) = the part whose X/Z goes on `pos` (e.g. a tree's trunk).
+local function placeModel(src, parent, pos, height, yaw, anchorName)
+	local m = src:Clone()
+	if m:IsA("BasePart") then -- single-mesh assets (the rocks): wrap so they scale/pivot like models
+		local wrapper = Instance.new("Model")
+		m.Parent = wrapper
+		wrapper.PrimaryPart = m
+		m = wrapper
+	end
+	if height then
+		local _, size = m:GetBoundingBox()
+		m:ScaleTo(m:GetScale() * height / size.Y)
+	end
+	local pivot = m:GetPivot()
+	m:PivotTo(CFrame.new(pivot.Position) * CFrame.Angles(0, yaw or 0, 0) * pivot.Rotation)
+	local box, size = m:GetBoundingBox()
+	local anchor = box.Position
+	if anchorName then
+		for _, d in m:GetDescendants() do
+			if d:IsA("BasePart") and d.Name:find(anchorName) then
+				anchor = d.Position
+				break
+			end
+		end
+	end
+	local bottom = box.Position.Y - size.Y / 2
+	m:PivotTo(m:GetPivot() + Vector3.new(pos.X - anchor.X, pos.Y - bottom, pos.Z - anchor.Z))
+	for _, d in m:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+		end
+	end
+	m.Parent = parent
+	return m
+end
+
+local function tintCanopy(m)
+	local tint = pick(CANOPY_TINTS)
+	for _, d in m:GetDescendants() do
+		if d:IsA("MeshPart") and not d.Name:find("Trunk") then
+			d.Color = tint
+		end
+	end
+end
+
+---------------------------------------------------------------------
 -- Scenery helpers
 ---------------------------------------------------------------------
 local function tree(pos, scale, parent)
+	local pool = parent == Surroundings and FOREST_TREES or PARK_TREES
+	if pool then
+		local m = placeModel(pick(pool), parent or Trees, pos - Vector3.new(0, 0.4, 0), 20 * scale, rng:NextNumber(0, math.pi * 2), "Trunk")
+		m.Name = "Tree"
+		tintCanopy(m)
+		return m
+	end
 	local m = model("Tree", parent or Trees)
 	local trunkHeight = 8 * scale
 	pillar("Trunk", m, trunkHeight, 1.4 * scale, pos, WOOD, Enum.Material.Wood)
@@ -213,6 +301,17 @@ local function tree(pos, scale, parent)
 end
 
 local function bush(pos, scale)
+	if BUSHES then
+		local m = placeModel(pick(BUSHES), Decor, pos - Vector3.new(0, 0.3, 0), rng:NextNumber(3.2, 4.2) * scale, rng:NextNumber(0, math.pi * 2))
+		m.Name = "Bush"
+		tintCanopy(m)
+		for _, d in m:GetDescendants() do
+			if d:IsA("BasePart") then
+				d.CanCollide = false
+			end
+		end
+		return
+	end
 	local m = model("Bush", Decor)
 	for _ = 1, rng:NextInteger(2, 3) do
 		local d = rng:NextNumber(2.6, 3.8) * scale
@@ -223,6 +322,20 @@ local function bush(pos, scale)
 end
 
 local function rock(pos, scale)
+	if ROCKS then
+		for i = 1, 2 do -- a big rock and a small one beside it
+			local offset = i == 1 and Vector3.zero or Vector3.new(rng:NextNumber(-3, 3), 0, rng:NextNumber(-3, 3))
+			local m = placeModel(pick(ROCKS), Decor, pos + offset - Vector3.new(0, 0.6, 0),
+				(i == 1 and rng:NextNumber(3, 4.5) or rng:NextNumber(1.5, 2.2)) * scale, rng:NextNumber(0, math.pi * 2))
+			m.Name = "Rock"
+			for _, d in m:GetDescendants() do
+				if d:IsA("BasePart") then
+					d.Color = rgb(176, 170, 160) -- warm grey (the texture is bluish white)
+				end
+			end
+		end
+		return
+	end
 	local m = model("Rock", Decor)
 	for _ = 1, 2 do
 		local size = Vector3.new(rng:NextNumber(2, 3.5), rng:NextNumber(1.2, 2.2), rng:NextNumber(2, 3)) * scale
@@ -238,6 +351,28 @@ local function flowerBed(pos, radius)
 	disc("Edging", m, radius * 2 + 1, h, pos + Vector3.new(0, h / 2, 0), STONE, Enum.Material.Cobblestone)
 	disc("Soil", m, radius * 2, h, pos + Vector3.new(0, h / 2 + 0.05, 0), SOIL, Enum.Material.Ground)
 	local soilTop = pos.Y + h + 0.05
+	if BUSHES then
+		-- A few small leafy shrubs with flowers dotted between them
+		for i = 1, 3 do
+			local a = i / 3 * math.pi * 2 + rng:NextNumber(-0.4, 0.4)
+			local spot = Vector3.new(pos.X + math.cos(a) * radius * 0.45, soilTop - 0.2, pos.Z + math.sin(a) * radius * 0.45)
+			local shrub = placeModel(pick(BUSHES), m, spot, rng:NextNumber(2, 2.8), rng:NextNumber(0, math.pi * 2))
+			tintCanopy(shrub)
+			for _, d in shrub:GetDescendants() do
+				if d:IsA("BasePart") then
+					d.CanCollide = false
+				end
+			end
+		end
+		for _ = 1, 14 do
+			local a, r = rng:NextNumber(0, math.pi * 2), math.sqrt(rng:NextNumber()) * (radius - 0.5)
+			local p = ball("Flower", m, rng:NextNumber(0.45, 0.65),
+				Vector3.new(pos.X + math.cos(a) * r, soilTop + 0.25, pos.Z + math.sin(a) * r), pick(FLOWERS))
+			p.CastShadow = false
+			p.CanCollide = false
+		end
+		return
+	end
 	for i = 1, math.floor(radius * radius * 1.6) do
 		local a, r = rng:NextNumber(0, math.pi * 2), math.sqrt(rng:NextNumber()) * (radius - 0.6)
 		local spot = Vector3.new(pos.X + math.cos(a) * r, soilTop, pos.Z + math.sin(a) * r)
@@ -251,9 +386,16 @@ local function flowerBed(pos, radius)
 end
 
 -- Park bench at pos, facing `toward`
+local BENCH_YAW = 0 -- turns the bench asset so its seat faces `toward`
 local function parkBench(pos, toward)
-	local m = model("ParkBench", Decor)
 	local cf = CFrame.lookAt(onGround(pos.X, pos.Z), onGround(toward.X, toward.Z))
+	local src = assetProp("ParkBench")
+	if src then
+		local _, yaw = cf:ToOrientation()
+		placeModel(src, Decor, onGround(pos.X, pos.Z), 4, yaw + BENCH_YAW).Name = "ParkBench"
+		return
+	end
+	local m = model("ParkBench", Decor)
 	part("Seat", m, Vector3.new(6, 0.35, 1.8), cf * CFrame.new(0, 1.9, 0), WOOD, Enum.Material.WoodPlanks)
 	part("Back", m, Vector3.new(6, 1.4, 0.3), cf * CFrame.new(0, 2.9, 0.95) * CFrame.Angles(math.rad(12), 0, 0), WOOD, Enum.Material.WoodPlanks)
 	for _, dx in { -2.5, 2.5 } do
@@ -263,12 +405,32 @@ local function parkBench(pos, toward)
 end
 
 local function trashCan(pos)
+	local src = assetProp("LitterBin")
+	if src then
+		placeModel(src, Decor, onGround(pos.X, pos.Z), 3, rng:NextNumber(0, math.pi * 2)).Name = "TrashCan"
+		return
+	end
 	local m = model("TrashCan", Decor)
 	pillar("Can", m, 2.6, 1.7, onGround(pos.X, pos.Z), rgb(46, 92, 60), Enum.Material.Metal)
 	pillar("Lid", m, 0.3, 1.9, onGround(pos.X, pos.Z) + Vector3.new(0, 2.6, 0), IRON, Enum.Material.Metal)
 end
 
 local function lamp(pos)
+	local src = assetProp("ParkLantern")
+	if src then
+		local m = placeModel(src, Decor, onGround(pos.X, pos.Z), 12.5, 0)
+		m.Name = "Lamp"
+		local glass = m:FindFirstChild("Lantern Glazing", true)
+		if glass and glass:IsA("BasePart") then
+			local light = Instance.new("PointLight")
+			light.Color = LAMP_GLOW
+			light.Range = 18
+			light.Brightness = 1.2
+			light.Shadows = false
+			light.Parent = glass
+		end
+		return
+	end
 	local m = model("Lamp", Decor)
 	local base = onGround(pos.X, pos.Z)
 	pillar("Base", m, 0.8, 1.2, base, IRON, Enum.Material.Metal)
