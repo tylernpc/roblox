@@ -52,8 +52,7 @@ local Surroundings = folder("Surroundings")
 -- Palette
 ---------------------------------------------------------------------
 local rgb = Color3.fromRGB
-local GRASS = rgb(92, 148, 72)
-local GRASS_OUTER = rgb(78, 128, 60)
+local GRASS = rgb(80, 132, 60)
 local PAVING = rgb(214, 204, 184)
 local PLAZA_BRICK = rgb(176, 104, 80)
 local CONCRETE = rgb(196, 194, 188)
@@ -340,9 +339,56 @@ clouds.Parent = workspace.Terrain
 ---------------------------------------------------------------------
 -- Ground, plaza and paths (park is 240 x 240 studs, centered at 0,0)
 ---------------------------------------------------------------------
-part("Grass", Ground, Vector3.new(240, 1, 240), CFrame.new(0, GROUND_TOP - 0.5, 0), GRASS, Enum.Material.Grass)
--- Land outside the fence so the park doesn't float in a grey void
-part("OuterGrass", Ground, Vector3.new(1200, 1, 1200), CFrame.new(0, GROUND_TOP - 0.7, 0), GRASS_OUTER, Enum.Material.Grass)
+-- Terrain grass (with 3D grass blades) under the whole park and the land around it.
+-- NOTE: this clears all Terrain in the place first.
+local Terrain = workspace.Terrain
+local FILL_SURFACE_OFFSET = 2 -- FillBlock's visible surface lands ~2 studs above the block's top
+Terrain:Clear()
+Terrain.Decoration = true -- grass blades on Grass terrain
+Terrain.GrassLength = 0.45 -- short, mowed-park look
+Terrain:SetMaterialColor(Enum.Material.Grass, GRASS)
+Terrain:SetMaterialColor(Enum.Material.LeafyGrass, GRASS) -- bladeless grass under paths/floors (see unGrass)
+local terrainTop = GROUND_TOP - 0.1 - FILL_SURFACE_OFFSET
+Terrain:FillBlock(CFrame.new(0, terrainTop - 8, 0), Vector3.new(1400, 16, 1400), Enum.Material.Grass)
+-- Rolling hills past the forest (none on the road north)
+for i = 1, 16 do
+	local a = i / 16 * math.pi * 2 + rng:NextNumber(-0.15, 0.15)
+	local r = rng:NextNumber(330, 520)
+	local center = Vector3.new(math.cos(a) * r, rng:NextNumber(-45, -25), math.sin(a) * r)
+	if not (math.abs(center.X) < 90 and center.Z < 0) then
+		Terrain:FillBall(center, rng:NextNumber(60, 95), Enum.Material.Grass)
+	end
+end
+
+-- Grass blades render straight through parts, so under every flat surface the terrain is
+-- swapped to bladeless LeafyGrass (same color). Terrain voxels are 4 studs, so it's approximate.
+local function unGrass(p)
+	local cf, size = p.CFrame, p.Size
+	local w, d, axisA, axisB = size.X, size.Z, cf.RightVector, cf.LookVector
+	local round = p:IsA("Part") and p.Shape == Enum.PartType.Cylinder
+	if round then -- discs are cylinders stood up: their footprint is Y x Z
+		w, axisA = size.Y, cf.UpVector
+	end
+	if math.abs(axisA.Y) > 0.5 or math.abs(axisB.Y) > 0.5 then
+		return -- not lying flat
+	end
+	local done = {}
+	local margin = 2 -- blades lean, so clear a little past the edge too
+	for a = -w / 2 - margin, w / 2 + margin, 1.5 do
+		for b = -d / 2 - margin, d / 2 + margin, 1.5 do
+			if not round or (a * a + b * b) <= (w / 2 + margin) ^ 2 then
+				local pt = cf.Position + axisA * a + axisB * b
+				local gx, gz = math.floor(pt.X / 4) * 4, math.floor(pt.Z / 4) * 4
+				local key = gx .. "," .. gz
+				if not done[key] then
+					done[key] = true
+					Terrain:ReplaceMaterial(Region3.new(Vector3.new(gx, -8, gz), Vector3.new(gx + 4, 4, gz + 4)), 4,
+						Enum.Material.Grass, Enum.Material.LeafyGrass)
+				end
+			end
+		end
+	end
+end
 
 -- Layers sit 0.05 apart so they don't flicker: paths < plaza brick < plaza paving
 local PATH_Y = GROUND_TOP + 0.05
@@ -748,7 +794,7 @@ while planted < 170 do
 	local insidePark = math.abs(x) < 128 and math.abs(z) < 128
 	local onRoad = math.abs(x) < 20 and z < 0
 	if not insidePark and not onRoad then
-		tree(Vector3.new(x, GROUND_TOP - 0.2, z), rng:NextNumber(1.1, 1.8), Surroundings)
+		tree(onGround(x, z), rng:NextNumber(1.1, 1.8), Surroundings)
 		planted += 1
 	end
 end
@@ -772,6 +818,22 @@ title.Text = "🏆 Top Lifters\n(coming soon)"
 title.TextScaled = true
 title.TextColor3 = GOLD
 title.Parent = surface
+
+---------------------------------------------------------------------
+-- No grass blades poking through paths, floors and flower beds
+---------------------------------------------------------------------
+for _, f in { Paths, Ground } do
+	for _, p in f:GetDescendants() do
+		if p:IsA("BasePart") and p.Transparency < 1 then
+			unGrass(p)
+		end
+	end
+end
+for _, p in Decor:GetDescendants() do
+	if p.Name == "Edging" then
+		unGrass(p)
+	end
+end
 
 if recording then
 	CHS:FinishRecording(recording, Enum.FinishRecordingOperation.Commit)
