@@ -622,10 +622,35 @@ end
 signBoard("WelcomeSign", Decor, onGround(0, 86), Vector3.new(0, 0, 1), 20, 4.5, 12, "💪 Public Park", "Lift. Challenge rivals. Get strong.", GOLD, false)
 
 ---------------------------------------------------------------------
--- NPCs: plain R15 rigs built from a Config look (greybox; real characters come in the
--- art pass). Tagged "NPC" so NpcServer plays an idle animation.
+-- NPCs. If ServerStorage.Assets.Characters has a model with the NPC's name (e.g. the
+-- generated coach avatars), that's used, scaled by look.height; otherwise a plain R15 rig is
+-- built from the Config look. Tagged "NPC" so NpcServer plays an idle animation.
 ---------------------------------------------------------------------
+local NORMAL_HEIGHT = 5.5 -- studs; a standard R15 character at height scale 1
 local function npc(name, look, feet, faceToward)
+	local characters = Assets and Assets:FindFirstChild("Characters")
+	local custom = characters and characters:FindFirstChild(name)
+	if custom then
+		local rig = custom:Clone()
+		local _, size = rig:GetBoundingBox()
+		rig:ScaleTo(rig:GetScale() * NORMAL_HEIGHT * look.height / size.Y)
+		local humanoid = rig:FindFirstChildOfClass("Humanoid")
+		if humanoid then
+			humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		end
+		for _, d in rig:GetDescendants() do
+			if d:IsA("BasePart") then
+				d.Anchored = d.Name == "HumanoidRootPart" -- the root holds it; the rest animates
+			end
+		end
+		rig:PivotTo(CFrame.lookAt(feet, Vector3.new(faceToward.X, feet.Y, faceToward.Z)))
+		local box, box2 = rig:GetBoundingBox()
+		rig:PivotTo(rig:GetPivot() + Vector3.new(0, feet.Y - (box.Position.Y - box2.Y / 2), 0))
+		CollectionService:AddTag(rig, "NPC")
+		rig.Parent = NPCs
+		return rig, box2.Y
+	end
+
 	local desc = Instance.new("HumanoidDescription")
 	desc.HeightScale = look.height
 	desc.WidthScale = look.width
