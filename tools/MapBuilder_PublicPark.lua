@@ -401,19 +401,36 @@ local function path(name, width, from, to)
 		CFrame.lookAt((a + b) / 2, b), PAVING, Enum.Material.Pavement)
 end
 
-path("PathSouth", 14, Vector3.new(0, 0, 28), Vector3.new(0, 0, 120))
-path("PathNorth", 14, Vector3.new(0, 0, -28), Vector3.new(0, 0, -120))
-local road = path("Road", 14, Vector3.new(0, 0, -120), Vector3.new(0, 0, -300))
-road.Position -= Vector3.new(0, 0.2, 0) -- outside the fence the land is 0.2 lower
+-- Raised stone curbs along both edges of a path (gives the paths some depth)
+local CURB = rgb(172, 166, 156)
+local function curbs(name, width, from, to)
+	local a, b = Vector3.new(from.X, 0, from.Z), Vector3.new(to.X, 0, to.Z)
+	local look = CFrame.lookAt(onGround((a.X + b.X) / 2, (a.Z + b.Z) / 2), onGround(b.X, b.Z))
+	for _, s in { -1, 1 } do
+		part(name .. "Curb", Paths, Vector3.new(0.6, 0.5, (b - a).Magnitude), look * CFrame.new(s * (width / 2 + 0.3), 0.2, 0),
+			CURB, Enum.Material.Concrete)
+	end
+end
 
--- Path from the plaza's edge to a zone (it runs under the zone's floor), with a lamp halfway
 local PLAZA_RADIUS = 30
-local function pathTo(name, target)
+path("PathSouth", 14, Vector3.new(0, 0, 28), Vector3.new(0, 0, 120))
+curbs("PathSouth", 14, Vector3.new(0, 0, PLAZA_RADIUS + 0.5), Vector3.new(0, 0, 120))
+path("PathNorth", 14, Vector3.new(0, 0, -28), Vector3.new(0, 0, -120))
+curbs("PathNorth", 14, Vector3.new(0, 0, -PLAZA_RADIUS - 0.5), Vector3.new(0, 0, -120))
+path("Road", 14, Vector3.new(0, 0, -120), Vector3.new(0, 0, -300))
+curbs("Road", 14, Vector3.new(0, 0, -121), Vector3.new(0, 0, -300))
+
+-- Path from the plaza's edge to a zone (it runs under the zone's floor), with a lamp halfway.
+-- halfX/halfZ = the zone floor's half size, so the curbs stop at its edge.
+local function pathTo(name, target, halfX, halfZ)
 	local flat = Vector3.new(target.X, 0, target.Z)
-	local start = flat.Unit * (PLAZA_RADIUS - 2)
+	local dir = flat.Unit
+	local start = dir * (PLAZA_RADIUS - 2)
 	path(name, 10, start, flat)
+	local toEdge = math.min(halfX / math.max(math.abs(dir.X), 1e-3), halfZ / math.max(math.abs(dir.Z), 1e-3))
+	curbs(name, 10, dir * (PLAZA_RADIUS + 0.5), flat - dir * (toEdge + 0.5))
 	local mid = start:Lerp(flat, 0.45)
-	local side = flat.Unit:Cross(Vector3.yAxis)
+	local side = dir:Cross(Vector3.yAxis)
 	lamp(mid + side * 6.5)
 end
 
@@ -586,7 +603,7 @@ for _, kind in Config.EQUIPMENT_ORDER do
 		subtitle ..= ` · needs 💪{equipment.requires}`
 	end
 	signBoard(kind .. "Sign", Decor, onGround(cx - 14.5, cz), Vector3.xAxis, 22, 5.5, 5, zone.title, subtitle, color)
-	pathTo("PathTo" .. kind, zone.center)
+	pathTo("PathTo" .. kind, zone.center, 15, 24)
 
 	for i, dz in STATION_Z do
 		local m = newStation(kind, i)
@@ -635,7 +652,7 @@ for r, ring in RIVAL_RINGS do
 
 	signBoard("Ring" .. r .. "Sign", Decor, onGround(cx + 17, cz), -Vector3.xAxis, 24, 5, 10.5,
 		"🥊 " .. ring.title, "Beat rivals · win 💵 Cash", rgb(255, 110, 110))
-	pathTo("PathToRing" .. r, ring.center)
+	pathTo("PathToRing" .. r, ring.center, RING_SIZE_X / 2, RING_SIZE_Z / 2)
 end
 
 for i, rival in Config.RIVALS do
