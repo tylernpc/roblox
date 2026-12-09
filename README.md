@@ -12,6 +12,8 @@ Roblox lifting simulator. Code is synced into Studio with [Rojo](https://rojo.sp
 | `src/vendor/ProfileStore.luau` | ServerScriptService.ProfileStore |
 | `tools/` | ServerStorage.Tools (Studio-only scripts, run from the Command Bar with `require(game.ServerStorage.Tools.<Name>:Clone())`) |
 
+3D assets (Creator Store trees, rocks, park props) are not in this repo: they live in the place file under `ServerStorage.Assets` (credits in that folder's `Credits` attribute). The map builders use them when present and fall back to plain parts otherwise.
+
 File suffix sets the script type: `.server.lua` = Script, `.client.lua` = LocalScript, plain `.lua`/`.luau` = ModuleScript.
 
 ## Setup
